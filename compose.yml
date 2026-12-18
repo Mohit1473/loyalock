@@ -1,0 +1,23 @@
+# One command runs the whole lab:   docker compose up --build
+# Switch modes from another terminal:
+#   docker compose exec lab python lab.py --mode vulnerable
+services:
+  lab:
+    build: .
+    ports:
+      # Published on this computer's loopback only, never the wider network.
+      - "127.0.0.1:5000:5000"
+      - "127.0.0.1:5001:5001"
+    environment:
+      # Inside Docker, browser requests arrive from Docker's private network.
+      LOYALOCK_TRUSTED_NETS: "127.0.0.1/32,::1/128,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
+    volumes:
+      - lab-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  lab-data:

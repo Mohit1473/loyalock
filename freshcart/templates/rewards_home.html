@@ -1,0 +1,51 @@
+{% extends "rewards_base.html" %}
+{% block title %}My rewards · FreshCart{% endblock %}
+{% block content %}
+<h1>Hi {{ member['first_name'] }}</h1>
+{% if frozen %}<p class="notice" role="status">Redemptions are paused while FreshCart security investigates suspicious activity. Your points are safe.</p>{% endif %}
+<div class="points card">
+  <div>
+    <p class="meta">Points balance</p>
+    <p class="big">{{ '{:,}'.format(member['points']) }}</p>
+    <p class="meta">Card ending {{ member['card_number'][-4:] }} · {{ '{:,}'.format(points_per_voucher) }} points = ${{ '%.0f'|format(voucher_value) }} off</p>
+  </div>
+  <form method="post" action="{{ url_for('rewards_redeem') }}" class="redeem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="vouchers">Vouchers to redeem</label>
+    <div class="row">
+      <select id="vouchers" name="vouchers">
+        {% for n in range(1, max_vouchers + 1) %}<option value="{{ n }}">{{ n }} × ${{ '%.0f'|format(voucher_value) }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="primary">Redeem</button>
+    </div>
+  </form>
+</div>
+
+<h2>Recent redemptions</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Date</th><th>Channel</th><th class="num">Points</th><th class="num">Voucher</th></tr></thead>
+    <tbody>
+      {% for r in reds %}
+      <tr><td>{{ r['ts'][:10] }}</td><td>{{ r['channel']|capitalize }}</td><td class="num">{{ '{:,}'.format(r['points']) }}</td><td class="num">${{ '%.0f'|format(r['voucher_value']) }}</td></tr>
+      {% else %}
+      <tr><td colspan="4">No redemptions yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h2>Recent shops</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Date</th><th>Store</th><th class="num">Total</th><th class="num">Points</th></tr></thead>
+    <tbody>
+      {% for t in txs %}
+      <tr><td>{{ t['ts'][:10] }}</td><td>{{ t['store'] }}</td><td class="num">${{ '%.2f'|format(t['total']) }}</td><td class="num">{{ t['points_earned'] }}</td></tr>
+      {% else %}
+      <tr><td colspan="4">No shops yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

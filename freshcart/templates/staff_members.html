@@ -1,0 +1,36 @@
+{% extends "staff_base.html" %}
+{% block title %}Members · FreshCart staff{% endblock %}
+{% block content %}
+<h1>Loyalty members</h1>
+<form class="search" method="get" action="{{ url_for('staff_members') }}">
+  <label for="q">Search by last name</label>
+  <div class="row">
+    <input id="q" name="q" value="{{ term }}" placeholder="Nguyen">
+    <button type="submit" class="primary">Search</button>
+  </div>
+</form>
+{% if error %}<p class="flash" role="alert">{{ error }}</p>{% endif %}
+{% if term %}
+  <p class="meta">{{ rows|length }} result{{ '' if rows|length == 1 else 's' }} for “{{ term }}”</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Name</th><th>Card</th><th>Email</th><th>Suburb</th><th class="num">Points</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{% if can_open %}<a href="{{ url_for('staff_member', member_id=r['id']) }}">{{ r['first_name'] }} {{ r['last_name'] }}</a>{% else %}{{ r['first_name'] }} {{ r['last_name'] }}{% endif %}</td>
+          <td class="mono">{{ r['card_number'] }}</td>
+          <td>{{ r['email'] }}</td>
+          <td>{{ r['suburb'] }} {{ r['state'] }}</td>
+          <td class="num">{{ '{:,}'.format(r['points']) if r['points'] is number else r['points'] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+{% else %}
+  <p class="meta">Enter a last name to find a member. Results are capped at 20.</p>
+{% endif %}
+{% endblock %}

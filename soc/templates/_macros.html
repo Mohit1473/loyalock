@@ -1,0 +1,40 @@
+{% macro outcome(o) %}<span class="pill o-{{ o }}">{{ o }}</span>{% endmacro %}
+
+{% macro summary(e) -%}
+  {%- set d = e.details -%}
+  {%- if e.event_type == 'db.query' -%}
+    <code class="sql">{{ (d.sql or '')[:160] }}{{ '…' if (d.sql or '')|length > 160 }}</code>
+    {%- if d.params %} <span class="muted">params {{ d.params|tojson }}</span>{% endif -%}
+    <span class="muted"> · {{ d.rows }} rows · {{ d.duration_ms }} ms</span>
+    {%- if d.error %}<br><span class="err">{{ d.error }}</span>{% endif -%}
+  {%- else -%}
+    {%- for k, v in d.items() if v not in (none, '') -%}
+      <span class="kv"><span class="muted">{{ k|replace('_', ' ') }}</span> {{ v if v is string or v is number else v|tojson }}</span>
+    {%- endfor -%}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro event_table(rows, show_session=true) %}
+<div class="table-wrap">
+<table class="events">
+  <thead><tr><th>Time</th><th>Event</th><th>Portal</th><th>Actor</th><th>Source</th><th>Target</th><th>Outcome</th><th>Details</th>{% if show_session %}<th>Session</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for e in rows %}
+    <tr class="row-{{ e.outcome }}">
+      <td class="mono nowrap" title="{{ e.ts }} UTC">{{ e.ts|local_time }}</td>
+      <td class="mono">{{ e.event_type }}</td>
+      <td>{{ e.portal or '' }}</td>
+      <td>{{ e.actor or '' }}{% if e.actor_role %}<br><span class="muted">{{ e.actor_role|replace('_', ' ') }}</span>{% endif %}</td>
+      <td class="mono">{{ e.src_ip or '' }}</td>
+      <td class="mono">{{ e.target or '' }}</td>
+      <td>{{ outcome(e.outcome) }}{% if e.mode == 'vulnerable' %}<br><span class="vuln">vulnerable</span>{% endif %}</td>
+      <td class="details">{{ summary(e) }}</td>
+      {% if show_session %}<td class="mono">{% if e.session_id %}<a href="{{ url_for('session_view', session_id=e.session_id) }}">{{ e.session_id }}</a>{% endif %}</td>{% endif %}
+    </tr>
+  {% else %}
+    <tr><td colspan="9" class="empty">No events match.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Response · Loyalock SOC{% endblock %}
+{% block heading %}Response{% endblock %}
+{% block content %}
+<p class="muted">Containment actions stop an attack while it's happening. FreshCart checks them on every request, even when the lab is running its vulnerable build. Use a session's timeline for one-click actions.</p>
+
+<section class="lockdown-box {{ 'on' if frozen }}">
+  {% if frozen %}
+    <div>
+      <h2>Lockdown active</h2>
+      <p>All redemptions are frozen since {{ frozen.created|local_time }}, by {{ frozen.created_by }}. Reason: {{ frozen.reason }}</p>
+    </div>
+    <form method="post" action="{{ url_for('lift_block', block_id=frozen.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">End lockdown</button>
+    </form>
+  {% else %}
+    <div>
+      <h2>Lockdown</h2>
+      <p>Freeze every redemption across FreshCart, so no points can leave any account while you investigate.</p>
+    </div>
+    <form method="post" action="{{ url_for('add_block') }}" class="lockdown-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="kind" value="redemptions">
+      <label for="lock-reason">Reason</label>
+      <input id="lock-reason" name="reason" required placeholder="Suspected points theft in progress">
+      <button type="submit" class="danger">Freeze all redemptions</button>
+    </form>
+  {% endif %}
+</section>
+
+<h2>Add a block</h2>
+<form method="post" action="{{ url_for('add_block') }}" class="block-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Block
+    <select name="kind" required>
+      {% for k, label in kinds.items() if k != 'redemptions' %}<option value="{{ k }}" {{ 'selected' if prefill.kind == k }}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Value <input name="value" required value="{{ prefill.value }}" placeholder="127.0.0.1"></label>
+  <label class="wide">Reason <input name="reason" required placeholder="Credential stuffing from this address"></label>
+  <div><button type="submit" class="danger">Block</button></div>
+</form>
+
+<h2>Active blocks</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Since</th><th>What</th><th>Value</th><th>Reason</th><th>By</th><th></th></tr></thead>
+  <tbody>
+  {% for b in active %}
+    <tr>
+      <td class="mono">{{ b.id }}</td>
+      <td class="mono nowrap">{{ b.created|local_time }}</td>
+      <td>{{ kinds[b.kind] }}</td>
+      <td class="mono">{% if b.kind == 'session' %}<a href="{{ url_for('session_view', session_id=b.value) }}">{{ b.value }}</a>{% else %}{{ b.value }}{% endif %}</td>
+      <td>{{ b.reason }}</td>
+      <td>{{ b.created_by }}</td>
+      <td>
+        <form method="post" action="{{ url_for('lift_block', block_id=b.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">Lift</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty">No active blocks.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if active|selectattr('kind', 'equalto', 'ip')|selectattr('value', 'in', ['127.0.0.1', '::1'])|list %}
+<p class="muted">In this lab, every browser on this computer connects from 127.0.0.1, so blocking it shuts FreshCart for everyone. The SOC console isn't affected.</p>
+{% endif %}
+
+{% if lifted %}
+<h2>Recently lifted</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>What</th><th>Value</th><th>Reason</th><th>Blocked by</th><th>Lifted</th><th>Lifted by</th></tr></thead>
+  <tbody>
+  {% for b in lifted %}
+    <tr><td class="mono">{{ b.id }}</td><td>{{ kinds[b.kind] }}</td><td class="mono">{{ b.value }}</td><td>{{ b.reason }}</td><td>{{ b.created_by }}</td><td class="mono nowrap">{{ b.lifted|local_time }}</td><td>{{ b.lifted_by }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

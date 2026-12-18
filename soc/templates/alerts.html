@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Alerts · Loyalock SOC{% endblock %}
+{% block heading %}Alerts{% endblock %}
+{% block content %}
+{% if alerts %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Raised</th><th>Rule</th><th>Alert</th><th>Severity</th><th>ATT&amp;CK</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for a in alerts %}
+    <tr><td class="mono">{{ a.created|local_time }}</td><td class="mono">{{ a.rule_id }}</td><td>{{ a.title }}</td><td><span class="pill sev-{{ a.severity }}">{{ a.severity }}</span></td><td class="mono">{{ a.mitre or '' }}</td><td>{{ a.status|replace('_', ' ') }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<section class="empty-state">
+  <h2>No alerts yet</h2>
+  <p>Detection rules arrive in Phase 2: canary member access, credential stuffing, unusual redemptions and bulk record access, each mapped to MITRE ATT&amp;CK. Until then, use <a href="{{ url_for('events') }}">Events</a> to investigate.</p>
+</section>
+{% endif %}
+{% endblock %}

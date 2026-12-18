@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block area %}area-staff{% endblock %}
+{% block portal_name %}staff portal{% endblock %}
+{% block nav %}
+  {% if staff %}
+    <a href="{{ url_for('staff_members') }}">Members</a>
+    <span class="who">{{ staff }} · {{ staff_role|replace('_', ' ') }}</span>
+    <form method="post" action="{{ url_for('staff_logout') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="link">Sign out</button>
+    </form>
+  {% endif %}
+{% endblock %}

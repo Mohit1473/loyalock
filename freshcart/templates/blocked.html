@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Access blocked · FreshCart{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Access blocked</h1>
+  <p>FreshCart security has blocked this {{ {'session': 'session', 'ip': 'connection', 'staff_account': 'staff account', 'member_account': 'rewards account', 'redemptions': 'action'}[block.kind] }}. If you think this is a mistake, contact FreshCart security.</p>
+  <p class="meta">Reference: block #{{ block.id }}</p>
+</section>
+{% endblock %}

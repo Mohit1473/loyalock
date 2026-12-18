@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import event_table %}
+{% block title %}Overview · Loyalock SOC{% endblock %}
+{% block heading %}Overview{% endblock %}
+{% block content %}
+{% if frozen %}<p class="lockdown" role="status">Lockdown active: all FreshCart redemptions are frozen (block #{{ frozen.id }}). <a href="{{ url_for('response') }}">Manage</a></p>{% endif %}
+<p class="muted">Last 24 hours of FreshCart activity.</p>
+<div class="tiles">
+  <a class="tile {{ 'warn' if s.open_alerts }}" href="{{ url_for('alerts') }}"><span>Open alerts</span><strong>{{ s.open_alerts }}</strong></a>
+  <a class="tile {{ 'warn' if s.failed_logins >= 10 }}" href="{{ url_for('events', event_type='auth.login', outcome='failure') }}"><span>Failed logins</span><strong>{{ '{:,}'.format(s.failed_logins) }}</strong></a>
+  <a class="tile" href="{{ url_for('events', event_type='auth.login', outcome='success') }}"><span>Successful logins</span><strong>{{ '{:,}'.format(s.logins) }}</strong></a>
+  <a class="tile" href="{{ url_for('audit') }}"><span>Member records opened</span><strong>{{ '{:,}'.format(s.member_views) }}</strong></a>
+  <a class="tile {{ 'warn' if s.denied }}" href="{{ url_for('events', outcome='denied') }}"><span>Denied actions</span><strong>{{ '{:,}'.format(s.denied) }}</strong></a>
+  <a class="tile" href="{{ url_for('events', event_type='rewards.redeem', outcome='success') }}"><span>Redemptions</span><strong>{{ '{:,}'.format(s.redemptions) }}</strong></a>
+  <a class="tile {{ 'warn' if s.active_blocks }}" href="{{ url_for('response') }}"><span>Active blocks</span><strong>{{ s.active_blocks }}</strong></a>
+  <a class="tile" href="{{ url_for('events', event_type='security.blocked') }}"><span>Blocked requests</span><strong>{{ '{:,}'.format(s.blocked_requests) }}</strong></a>
+  <a class="tile {{ 'warn' if s.db_errors }}" href="{{ url_for('events', event_type='db.query', outcome='error') }}"><span>Database errors</span><strong>{{ '{:,}'.format(s.db_errors) }}</strong></a>
+</div>
+
+<h2>Failed logins by source</h2>
+{% if failures %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Portal</th><th>Source IP</th><th class="num">Failures</th><th class="num">Accounts tried</th><th>Last seen</th></tr></thead>
+  <tbody>
+  {% for f in failures %}
+    <tr><td>{{ f.portal }}</td><td class="mono"><a href="{{ url_for('events', event_type='auth.login', outcome='failure', src_ip=f.src_ip, portal=f.portal) }}">{{ f.src_ip }}</a></td><td class="num">{{ f.failures }}</td><td class="num">{{ f.accounts }}</td><td class="mono">{{ f.last_seen|local_time }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p class="empty">No failed logins in the last 24 hours.</p>{% endif %}
+
+<h2>Notable events</h2>
+<p class="muted">Failures, denials, errors, member record views and redemptions. <a href="{{ url_for('events') }}">All events</a></p>
+{{ event_table(notable) }}
+{% endblock %}

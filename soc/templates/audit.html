@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import event_table %}
+{% block title %}Record access · Loyalock SOC{% endblock %}
+{% block heading %}Record access{% endblock %}
+{% block content %}
+<p class="muted">Every time staff open a member's profile, FreshCart records who, when and which member. Last 24 hours.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Staff</th><th>Role</th><th class="num">Profiles opened</th><th class="num">Different members</th><th class="num">Denied</th><th>Last seen</th></tr></thead>
+  <tbody>
+  {% for p in per_staff %}
+    <tr><td><a href="{{ url_for('events', event_type='member.view', actor=p.actor) }}">{{ p.actor }}</a></td><td>{{ (p.actor_role or '')|replace('_', ' ') }}</td><td class="num">{{ p.views }}</td><td class="num">{{ p.members }}</td><td class="num">{{ p.denied }}</td><td class="mono">{{ p.last_seen|local_time }}</td></tr>
+  {% else %}
+    <tr><td colspan="6" class="empty">No member records opened in the last 24 hours.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<h2>Latest record views</h2>
+{{ event_table(recent) }}
+{% endblock %}

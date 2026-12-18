@@ -1,0 +1,15 @@
+{% extends "staff_base.html" %}
+{% block title %}Staff sign in · FreshCart{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Staff sign in</h1>
+  <form method="post" action="{{ url_for('staff_login') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+</section>
+{% endblock %}

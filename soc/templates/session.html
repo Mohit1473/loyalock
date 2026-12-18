@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import event_table %}
+{% macro contain(kind, value, label, help) %}
+  {% if (kind, value) in blocked %}
+    <p class="contained">{{ label|replace('Block ', '')|replace('Lock ', '')|replace('Freeze ', '') }}: blocked</p>
+  {% else %}
+  <form method="post" action="{{ url_for('add_block') }}" class="contain-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="value" value="{{ value }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <input type="hidden" name="reason" value="Contained from session {{ sid }}">
+    <button type="submit" class="danger" title="{{ help }}">{{ label }}</button>
+  </form>
+  {% endif %}
+{% endmacro %}
+{% block title %}Session {{ sid }} · Loyalock SOC{% endblock %}
+{% block heading %}Session {{ sid }}{% endblock %}
+{% block content %}
+<dl class="facts">
+  <div><dt>First seen</dt><dd class="mono">{{ rows[0].ts|local_time }}</dd></div>
+  <div><dt>Last seen</dt><dd class="mono">{{ rows[-1].ts|local_time }}</dd></div>
+  <div><dt>Events</dt><dd>{{ rows|length }}</dd></div>
+  <div><dt>Actors</dt><dd>{{ actors|join(', ') or '—' }}</dd></div>
+  <div><dt>Source IPs</dt><dd class="mono">{{ ips|join(', ') or '—' }}</dd></div>
+</dl>
+<section class="contain">
+  <h2>Contain this session</h2>
+  <p class="muted">Each action takes effect on FreshCart's next request, in either lab mode, and is recorded with your reason.</p>
+  <div class="contain-actions">
+    {{ contain('session', sid, 'Block session ' ~ sid, 'Sign this session out and keep its cookie blocked') }}
+    {% for ip in ips %}{{ contain('ip', ip, 'Block IP ' ~ ip, 'Refuse every FreshCart request from this address') }}{% endfor %}
+    {% for a in staff_accounts %}{{ contain('staff_account', a, 'Lock staff account ' ~ a, 'Sign out and refuse logins') }}{% endfor %}
+    {% for a in member_accounts %}{{ contain('member_account', a, 'Lock rewards account ' ~ a, 'Sign out and refuse logins') }}{% endfor %}
+    {{ contain('redemptions', 'all', 'Freeze all redemptions', 'Lockdown: no points leave any account') }}
+  </div>
+</section>
+{% set linked = rows|selectattr('details.previous_session')|map(attribute='details.previous_session')|reject('none')|list %}
+{% if linked %}<p class="muted">Signed in from earlier session{{ 's' if linked|length > 1 }}: {% for p in linked %}<a class="mono" href="{{ url_for('session_view', session_id=p) }}">{{ p }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+<h2>Timeline, oldest first</h2>
+{{ event_table(rows, show_session=false) }}
+{% endblock %}

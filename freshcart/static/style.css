@@ -1,0 +1,81 @@
+:root {
+  --ink: #1d2433;
+  --muted: #5b6475;
+  --line: #d9dee7;
+  --paper: #f5f7fa;
+  --card: #ffffff;
+  --blue: #1f5fbf;
+  --danger: #b42318;
+  --danger-bg: #fdecea;
+  --safe: #1d7a46;
+  --safe-bg: #e6f4ec;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); line-height: 1.5; }
+
+.lab-ribbon { padding: 4px 24px; font-size: 12px; color: #fff; background: var(--danger); }
+
+.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+       justify-content: space-between; padding: 14px 24px;
+       background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; color: var(--ink); text-decoration: none; }
+.brand span { font-weight: 400; color: var(--muted); }
+nav { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+nav a { color: var(--blue); text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+
+
+main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 26px; margin: 8px 0 16px; }
+h2 { font-size: 18px; margin: 28px 0 10px; }
+.meta, .hint { color: var(--muted); font-size: 14px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+.narrow { max-width: 380px; margin: 40px auto; }
+label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+input { width: 100%; padding: 9px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+input:focus, button:focus-visible { outline: 3px solid #9cc0f5; outline-offset: 1px; }
+button.primary { margin-top: 16px; padding: 9px 16px; font: inherit; font-weight: 600;
+                 color: #fff; background: var(--blue); border: 0; border-radius: 8px; cursor: pointer; }
+.search .row { display: flex; gap: 8px; max-width: 460px; }
+.search .row button.primary { margin-top: 0; }
+
+.flash { background: var(--danger-bg); color: var(--danger); padding: 10px 14px; border-radius: 8px; }
+
+.table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.sql { max-width: 520px; word-break: break-word; }
+.params { color: var(--muted); }
+.ok { color: var(--safe); font-weight: 600; }
+.bad { color: var(--danger); font-weight: 600; }
+
+/* FreshCart additions */
+.brand { color: #17643a; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }
+.choice { display: block; color: var(--ink); text-decoration: none; }
+.choice:hover { border-color: var(--blue); }
+.choice h2 { margin: 0 0 6px; }
+.choice p { margin: 0; color: var(--muted); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; margin: 0; }
+.facts dt { font-size: 13px; color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; word-break: break-word; }
+.points { display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; align-items: flex-end; }
+.points p { margin: 0; }
+.big { font-size: 40px; font-weight: 700; line-height: 1.1; }
+.redeem .row { display: flex; gap: 8px; }
+.redeem .row button.primary { margin-top: 0; }
+select { padding: 9px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.flash-ok { background: var(--safe-bg); color: var(--safe); }
+
+.who { color: var(--muted); font-size: 14px; }
+form.inline { display: inline; margin: 0; }
+button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--blue); cursor: pointer; }
+button.link:hover { text-decoration: underline; }
+.notice { background: #fdf1d8; color: #6b4600; padding: 10px 14px; border-radius: 8px; }

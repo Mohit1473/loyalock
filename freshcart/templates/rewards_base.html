@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block area %}area-rewards{% endblock %}
+{% block portal_name %}Rewards{% endblock %}
+{% block nav %}
+  {% if member_name %}
+    <a href="{{ url_for('rewards_home') }}">My rewards</a>
+    <form method="post" action="{{ url_for('rewards_logout') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="link">Sign out</button>
+    </form>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}FreshCart{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="mode-{{ mode }} {% block area %}{% endblock %}">
+  {% if mode == 'vulnerable' %}
+  <div class="lab-ribbon" role="note">Vulnerable build running · lab use only</div>
+  {% endif %}
+
+  <header class="top">
+    <a class="brand" href="{{ url_for('index') }}">FreshCart <span>{% block portal_name %}{% endblock %}</span></a>
+    <nav>{% block nav %}{% endblock %}</nav>
+  </header>
+
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in messages %}<p class="flash {{ 'flash-ok' if cat == 'ok' }}" role="{{ 'status' if cat == 'ok' else 'alert' }}">{{ m }}</p>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

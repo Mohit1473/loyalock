@@ -1,0 +1,114 @@
+"""Web plumbing shared by FreshCart and the SOC console.
+
+  install()                local-only guard, request and session IDs, the lab mode
+  csrf_token()/check_csrf  protection against cross-site request forgery
+  security headers         CSP, framing, MIME sniffing, referrer, permissions
+  ModeAwareSession         session cookie flags that follow the lab mode
+
+FreshCart turns the protections on only in secure mode. The SOC console is the
+defenders' own tool, so it always runs hardened.
+"""
+import hmac
+import ipaddress
+import secrets
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+from datetime import datetime
+
+from flask import abort, g, request, session
+from flask.sessions import SecureCookieSessionInterface
+
+from . import config
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self'; style-src 'self'; "
+                                "img-src 'self' data:; frame-ancestors 'none'; "
+                                "base-uri 'self'; form-action 'self'"),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+class ModeAwareSession(SecureCookieSessionInterface):
+    """Secure mode: HttpOnly + SameSite=Lax (+ Secure over HTTPS).
+    Vulnerable mode: script-readable cookie with no SameSite (a flaw on purpose)."""
+
+    def get_cookie_httponly(self, app):
+        return bool(g.get("hardened", True))
+
+    def get_cookie_samesite(self, app):
+        return "Lax" if g.get("hardened", True) else None
+
+    def get_cookie_secure(self, app):
+        return bool(g.get("hardened", True)) and config.https_cookies()
+
+
+def install(app, store, app_name, always_hardened=False):
+    """Wire the guard, IDs, mode and headers into a Flask app."""
+    nets = config.trusted_networks()
+    app.session_interface = ModeAwareSession()
+    app.config.update(SESSION_COOKIE_NAME=f"{app_name}_session",
+                      PERMANENT_SESSION_LIFETIME=timedelta(minutes=config.SESSION_MINUTES))
+
+    @app.before_request
+    def _context():
+        try:
+            ip = ipaddress.ip_address(request.remote_addr or "")
+        except ValueError:
+            abort(403, description="local_only")
+        if not any(ip in n for n in nets):
+            abort(403, description="local_only")        # local-only, always
+        g.request_id = secrets.token_hex(6)
+        g.mode = store.get_mode()
+        g.hardened = always_hardened or g.mode == "secure"
+        session.permanent = g.hardened                  # idle expiry in secure mode
+        session.setdefault("sid", secrets.token_hex(6))
+
+    @app.after_request
+    def _headers(response):
+        response.headers["X-Request-ID"] = g.get("request_id", "")
+        if g.get("hardened"):
+            for name, value in SECURITY_HEADERS.items():
+                response.headers.setdefault(name, value)
+            if response.mimetype == "text/html":
+                response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    @app.template_filter("local_time")
+    def _local_time(ts, fmt="%d %b %H:%M:%S"):
+        if not ts:
+            return ""
+        dt = datetime.fromisoformat(ts)
+        return dt.astimezone(ZoneInfo(config.DISPLAY_TZ)).strftime(fmt)
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+def rotate_session():
+    """New session ID at login, so a session planted before login can't be reused
+    (session fixation). Returns the old ID so the event log can link the two."""
+    old = session.get("sid")
+    session.clear()
+    session["sid"] = secrets.token_hex(6)
+    return old
+
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return session["csrf"]
+
+
+def check_csrf():
+    """True if the submitted form carries this session's CSRF token."""
+    sent = request.form.get("csrf_token", "")
+    expected = session.get("csrf", "")
+    return bool(expected) and hmac.compare_digest(sent, expected)
+
+
+def client_ip():
+    # Deliberately not trusting X-Forwarded-For: anyone can send that header.
+    return request.remote_addr

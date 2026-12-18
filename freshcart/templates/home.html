@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}FreshCart{% endblock %}
+{% block content %}
+<h1>Welcome to FreshCart</h1>
+<p class="meta">Fresh groceries from 12 stores across Victoria.</p>
+<div class="choices">
+  <a class="card choice" href="{{ url_for('rewards_login') }}">
+    <h2>FreshCart Rewards</h2>
+    <p>Check your points balance and redeem $10 vouchers.</p>
+  </a>
+  <a class="card choice" href="{{ url_for('staff_login') }}">
+    <h2>Staff portal</h2>
+    <p>For FreshCart team members. Look up a customer's rewards account.</p>
+  </a>
+</div>
+{% endblock %}

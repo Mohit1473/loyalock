@@ -1,0 +1,380 @@
+"""The security team's own database, kept apart from FreshCart's shop data.
+
+It holds:
+  settings     the lab mode (vulnerable or secure), set only by lab.py
+  events       one structured record per security-relevant action
+  soc_users    analyst logins for the SOC console
+  alerts       detections for analysts to triage (filled in Phase 2)
+
+Every event is also appended to data/events.jsonl, one JSON object per line,
+which is the format SIEM tools such as Splunk or Elastic ingest.
+
+Keeping this separate means an attacker who gets into the shop database
+can't quietly erase the evidence.
+"""
+import json
+import sqlite3
+import threading
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          TEXT NOT NULL,           -- UTC, ISO 8601 with milliseconds
+    request_id  TEXT,                    -- one HTTP request
+    session_id  TEXT,                    -- one browser session
+    app         TEXT NOT NULL,           -- freshcart | soc | lab
+    portal      TEXT,                    -- staff | rewards | soc | lab
+    event_type  TEXT NOT NULL,           -- e.g. auth.login, member.view, db.query
+    actor       TEXT,                    -- who did it (or the username tried)
+    actor_role  TEXT,
+    src_ip      TEXT,
+    user_agent  TEXT,
+    target      TEXT,                    -- what it was done to (member id, ...)
+    outcome     TEXT NOT NULL,           -- success | failure | denied | error
+    mode        TEXT NOT NULL,           -- lab mode at the time
+    details     TEXT                     -- JSON object with event-specific fields
+);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type, ts);
+CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, ts);
+CREATE INDEX IF NOT EXISTS idx_events_auth ON events(portal, event_type, outcome, ts);
+
+CREATE TABLE IF NOT EXISTS soc_users (
+    id            INTEGER PRIMARY KEY,
+    username      TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    display_name  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS blocks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created    TEXT NOT NULL,
+    kind       TEXT NOT NULL,            -- session | ip | staff_account | member_account | redemptions
+    value      TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 1,
+    lifted     TEXT,
+    lifted_by  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_blocks_active ON blocks(active, kind, value);
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created    TEXT NOT NULL,
+    rule_id    TEXT NOT NULL,            -- e.g. LL-001
+    title      TEXT NOT NULL,
+    severity   TEXT NOT NULL,            -- low | medium | high | critical
+    mitre      TEXT,                     -- ATT&CK technique, e.g. T1190
+    status     TEXT NOT NULL DEFAULT 'new',  -- new | investigating | resolved | false_positive
+    session_id TEXT,
+    src_ip     TEXT,
+    details    TEXT,
+    assignee   TEXT,
+    notes      TEXT
+);
+"""
+
+MODES = ("vulnerable", "secure")
+BLOCK_KINDS = {
+    "session": "Session",
+    "ip": "Source IP",
+    "staff_account": "Staff account",
+    "member_account": "Rewards account",
+    "redemptions": "All redemptions (lockdown)",
+}
+EVENT_COLUMNS = ("id", "ts", "request_id", "session_id", "app", "portal", "event_type",
+                 "actor", "actor_role", "src_ip", "user_agent", "target", "outcome",
+                 "mode", "details")
+FILTERABLE = ("event_type", "portal", "outcome", "actor", "session_id", "request_id",
+              "app", "src_ip", "mode")
+
+# Demo-only analyst login for the local SOC console. Never reuse anywhere real.
+DEMO_ANALYST = ("analyst", "analyst-demo-2026", "Demo Analyst")
+
+
+def now_utc():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+class SecurityStore:
+    def __init__(self, data_dir):
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.path = self.data_dir / "security.db"
+        self.jsonl_path = self.data_dir / "events.jsonl"
+        self._file_lock = threading.Lock()
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+            conn.execute("INSERT OR IGNORE INTO settings VALUES ('mode', 'secure')")
+            conn.commit()
+
+    def _connect(self):
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    # ---- lab mode -----------------------------------------------------------
+    def get_mode(self):
+        with closing(self._connect()) as conn:
+            return conn.execute("SELECT value FROM settings WHERE key='mode'").fetchone()[0]
+
+    def set_mode(self, mode):
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}")
+        with closing(self._connect()) as conn:
+            conn.execute("UPDATE settings SET value=? WHERE key='mode'", (mode,))
+            conn.commit()
+
+    # ---- events -------------------------------------------------------------
+    def log(self, *, app, event_type, outcome, mode, portal=None, request_id=None,
+            session_id=None, actor=None, actor_role=None, src_ip=None, user_agent=None,
+            target=None, details=None):
+        record = {
+            "ts": now_utc(), "request_id": request_id, "session_id": session_id,
+            "app": app, "portal": portal, "event_type": event_type, "actor": actor,
+            "actor_role": actor_role, "src_ip": src_ip, "user_agent": user_agent,
+            "target": None if target is None else str(target), "outcome": outcome,
+            "mode": mode, "details": details or {},
+        }
+        with closing(self._connect()) as conn:
+            cur = conn.execute(
+                f"INSERT INTO events ({', '.join(EVENT_COLUMNS[1:])}) "
+                f"VALUES ({', '.join('?' * (len(EVENT_COLUMNS) - 1))})",
+                [json.dumps(v, default=str) if k == "details" else v
+                 for k, v in record.items()])
+            conn.commit()
+            record["id"] = cur.lastrowid
+        with self._file_lock, open(self.jsonl_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, default=str) + "\n")
+        return record["id"]
+
+    def recent_failures(self, portal, minutes, ip=None, username=None, any_mode=False):
+        """Failed logins in the last `minutes`, by IP or by account.
+
+        FreshCart counts only secure-mode failures, so attempts made while the
+        lab was vulnerable don't lock anyone out later. The SOC console is
+        always hardened, so it passes any_mode=True."""
+        if (ip is None) == (username is None):
+            raise ValueError("give exactly one of ip or username")
+        column, value = ("src_ip", ip) if ip is not None else ("actor", username)
+        since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(
+            timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            return conn.execute(
+                f"SELECT COUNT(*) FROM events WHERE portal=? AND {column}=?"
+                " AND event_type='auth.login' AND outcome='failure'"
+                + ("" if any_mode else " AND mode='secure'") +
+                " AND COALESCE(json_extract(details, '$.reason'), '') != 'locked_out'"
+                " AND ts>=?",
+                (portal, value, since)).fetchone()[0]
+
+    def events(self, filters=None, limit=100, offset=0, search=None):
+        """Newest first. filters: exact matches on FILTERABLE columns."""
+        where, params = self._where(filters, search)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT * FROM events {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                params + [limit, offset]).fetchall()
+            total = conn.execute(f"SELECT COUNT(*) FROM events {where}", params).fetchone()[0]
+        return [self._row(r) for r in rows], total
+
+    def session_timeline(self, session_id):
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT * FROM events WHERE session_id=? ORDER BY id",
+                                (session_id,)).fetchall()
+        return [self._row(r) for r in rows]
+
+    def iter_events(self, filters=None, search=None):
+        where, params = self._where(filters, search)
+        with closing(self._connect()) as conn:
+            for r in conn.execute(f"SELECT * FROM events {where} ORDER BY id", params):
+                yield self._row(r)
+
+    def distinct(self, column):
+        if column not in FILTERABLE:
+            raise ValueError("unknown column")
+        with closing(self._connect()) as conn:
+            return [r[0] for r in conn.execute(
+                f"SELECT DISTINCT {column} FROM events WHERE {column} IS NOT NULL"
+                f" ORDER BY {column}")]
+
+    def summary(self, hours=24):
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(
+            timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            def count(sql, *p):
+                return conn.execute(sql, (since, *p)).fetchone()[0]
+            return {
+                "events": count("SELECT COUNT(*) FROM events WHERE ts>=?"),
+                "failed_logins": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                       " AND event_type='auth.login' AND outcome='failure'"),
+                "logins": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                " AND event_type='auth.login' AND outcome='success'"),
+                "member_views": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                      " AND event_type='member.view' AND outcome='success'"),
+                "denied": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                " AND outcome='denied'"),
+                "redemptions": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                     " AND event_type='rewards.redeem' AND outcome='success'"),
+                "db_errors": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                   " AND event_type='db.query' AND outcome='error'"),
+                "active_blocks": conn.execute(
+                    "SELECT COUNT(*) FROM blocks WHERE active=1").fetchone()[0],
+                "blocked_requests": count("SELECT COUNT(*) FROM events WHERE ts>=?"
+                                          " AND event_type='security.blocked'"),
+                "open_alerts": conn.execute(
+                    "SELECT COUNT(*) FROM alerts WHERE status IN ('new','investigating')"
+                ).fetchone()[0],
+            }
+
+    def failed_logins_by_portal(self, hours=24):
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(
+            timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT portal, src_ip, COUNT(*) AS failures, COUNT(DISTINCT actor) AS accounts,"
+                " MAX(ts) AS last_seen FROM events WHERE event_type='auth.login'"
+                " AND outcome='failure' AND ts>=? GROUP BY portal, src_ip"
+                " ORDER BY failures DESC LIMIT 10", (since,))]
+
+    def record_access(self, hours=24):
+        """Audit trail: which staff opened which member records."""
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(
+            timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            per_staff = [dict(r) for r in conn.execute(
+                "SELECT actor, actor_role, COUNT(*) AS views, COUNT(DISTINCT target) AS members,"
+                " SUM(outcome='denied') AS denied, MAX(ts) AS last_seen FROM events"
+                " WHERE event_type='member.view' AND ts>=? GROUP BY actor, actor_role"
+                " ORDER BY views DESC", (since,))]
+            recent = [self._row(r) for r in conn.execute(
+                "SELECT * FROM events WHERE event_type='member.view' AND ts>=?"
+                " ORDER BY id DESC LIMIT 50", (since,))]
+        return per_staff, recent
+
+    def clear_events(self):
+        with closing(self._connect()) as conn:
+            conn.execute("DELETE FROM events")
+            conn.execute("DELETE FROM alerts")
+            conn.execute("DELETE FROM blocks")
+            conn.commit()
+        if self.jsonl_path.exists():
+            self.jsonl_path.unlink()
+
+    # ---- containment: blocks set by analysts, enforced by FreshCart ---------
+    def add_block(self, kind, value, reason, created_by):
+        """Returns (block_id, created). An identical active block is reused."""
+        if kind not in BLOCK_KINDS:
+            raise ValueError(f"kind must be one of {tuple(BLOCK_KINDS)}")
+        value = "all" if kind == "redemptions" else (value or "").strip()
+        if kind == "member_account":
+            value = value.lower()
+        if not value:
+            raise ValueError("a value is required")
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT id FROM blocks WHERE active=1 AND kind=? AND value=?",
+                               (kind, value)).fetchone()
+            if row:
+                return row["id"], False
+            cur = conn.execute(
+                "INSERT INTO blocks (created, kind, value, reason, created_by)"
+                " VALUES (?,?,?,?,?)", (now_utc(), kind, value, reason.strip()[:300], created_by))
+            conn.commit()
+            return cur.lastrowid, True
+
+    def lift_block(self, block_id, lifted_by):
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM blocks WHERE id=? AND active=1",
+                               (block_id,)).fetchone()
+            if row is None:
+                return None
+            conn.execute("UPDATE blocks SET active=0, lifted=?, lifted_by=? WHERE id=?",
+                         (now_utc(), lifted_by, block_id))
+            conn.commit()
+        return dict(row)
+
+    def blocks(self, active=True, limit=100):
+        with closing(self._connect()) as conn:
+            if active:
+                rows = conn.execute("SELECT * FROM blocks WHERE active=1 ORDER BY id DESC")
+            else:
+                rows = conn.execute("SELECT * FROM blocks WHERE active=0 ORDER BY id DESC"
+                                    " LIMIT ?", (limit,))
+            return [dict(r) for r in rows]
+
+    def matching_block(self, session_id=None, ip=None, staff=None, member=None):
+        """The first active block that applies to this request, or None."""
+        pairs = [("session", session_id), ("ip", ip), ("staff_account", staff),
+                 ("member_account", (member or "").lower() or None)]
+        pairs = [(k, v) for k, v in pairs if v]
+        if not pairs:
+            return None
+        clause = " OR ".join("(kind=? AND value=?)" for _ in pairs)
+        params = [x for pair in pairs for x in pair]
+        with closing(self._connect()) as conn:
+            row = conn.execute(f"SELECT * FROM blocks WHERE active=1 AND ({clause})"
+                               " ORDER BY id LIMIT 1", params).fetchone()
+        return dict(row) if row else None
+
+    def redemptions_frozen(self):
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM blocks WHERE active=1 AND kind='redemptions'"
+                               " LIMIT 1").fetchone()
+        return dict(row) if row else None
+
+    # ---- alerts (populated by detection rules in Phase 2) -------------------
+    def alerts(self, status=None):
+        with closing(self._connect()) as conn:
+            if status:
+                rows = conn.execute("SELECT * FROM alerts WHERE status=? ORDER BY id DESC",
+                                    (status,)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM alerts ORDER BY id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+    # ---- analysts -----------------------------------------------------------
+    def add_analyst(self, username, password, display_name):
+        with closing(self._connect()) as conn:
+            conn.execute("INSERT OR REPLACE INTO soc_users (username, password_hash, display_name)"
+                         " VALUES (?,?,?)", (username, generate_password_hash(password), display_name))
+            conn.commit()
+
+    def check_analyst(self, username, password):
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM soc_users WHERE username=?", (username,)).fetchone()
+        if row is not None and check_password_hash(row["password_hash"], password):
+            return dict(row)
+        return None
+
+    # ---- helpers ------------------------------------------------------------
+    @staticmethod
+    def _where(filters, search):
+        clauses, params = [], []
+        for key, value in (filters or {}).items():
+            if key in FILTERABLE and value not in (None, ""):
+                clauses.append(f"{key} = ?")
+                params.append(value)
+        if search:
+            clauses.append("(details LIKE ? OR target LIKE ? OR actor LIKE ?)")
+            params += [f"%{search}%"] * 3
+        return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+    @staticmethod
+    def _row(row):
+        d = dict(row)
+        try:
+            d["details"] = json.loads(d["details"]) if d.get("details") else {}
+        except ValueError:
+            d["details"] = {"raw": d["details"]}
+        return d

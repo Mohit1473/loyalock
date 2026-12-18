@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Loyalock SOC{% endblock %}
+{% block solo %}
+<section class="login">
+  <p class="logo">Loyalock <span>SOC</span></p>
+  <h1>Analyst sign in</h1>
+  {% with messages = get_flashed_messages() %}{% for m in messages %}<p class="flash" role="alert">{{ m }}</p>{% endfor %}{% endwith %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+  <p class="hint">The demo analyst login is printed by <code>python lab.py --reset</code>.</p>
+</section>
+{% endblock %}

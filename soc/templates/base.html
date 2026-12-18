@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Loyalock SOC{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='soc.css') }}">
+</head>
+<body>
+{% if analyst %}
+<div class="shell">
+  <aside class="side">
+    <a class="logo" href="{{ url_for('overview') }}">Loyalock <span>SOC</span></a>
+    <nav aria-label="Console">
+      {% set here = request.endpoint %}
+      <a href="{{ url_for('overview') }}" class="{{ 'on' if here == 'overview' }}">Overview</a>
+      <a href="{{ url_for('alerts') }}" class="{{ 'on' if here == 'alerts' }}">Alerts</a>
+      <a href="{{ url_for('events') }}" class="{{ 'on' if here in ('events', 'session_view') }}">Events</a>
+      <a href="{{ url_for('response') }}" class="{{ 'on' if here == 'response' }}">Response</a>
+      <a href="{{ url_for('audit') }}" class="{{ 'on' if here == 'audit' }}">Record access</a>
+    </nav>
+    <div class="side-foot">
+      <p>Monitoring <strong>FreshCart</strong></p>
+      <p class="lab lab-{{ mode }}">Lab mode: {{ mode }}</p>
+      <p class="hint">Set with <code>python lab.py --mode</code></p>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="bar">
+      <h1>{% block heading %}{% endblock %}</h1>
+      <div class="bar-right">
+        <span>{{ analyst }}</span>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="ghost">Sign out</button>
+        </form>
+      </div>
+    </header>
+    <main>
+      {% with messages = get_flashed_messages(with_categories=true) %}{% for cat, m in messages %}<p class="flash {{ 'flash-ok' if cat == 'ok' }}" role="{{ 'status' if cat == 'ok' else 'alert' }}">{{ m }}</p>{% endfor %}{% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% else %}
+<main class="solo">{% block solo %}{% endblock %}</main>
+{% endif %}
+</body>
+</html>
