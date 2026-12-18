@@ -55,13 +55,6 @@ Being clear about what this lab is not:
 - **HTTPS assumed in production.** Secure cookies and some headers only take full effect over HTTPS, which the local lab doesn't use.
 - **Docker setup not yet verified** end to end; running directly with Python is the tested path.
 
-## Roadmap
-
-- [x] **Phase 1:** FreshCart, SOC console, lab controller, structured events, roles, audit trail, hardening, live containment
-- [ ] **Phase 2:** realistic traffic simulator, canary members, honey accounts, detection rules mapped to MITRE ATT&CK
-- [ ] **Phase 3:** ML behaviour risk score with precision and recall, alert triage, automatic response playbooks
-- [ ] **Phase 4:** threat model, CI security scans, incident report, demo video
-
 ## Ethics
 
 All attacks are run only against this lab, on my own computer, with generated data. Attack
