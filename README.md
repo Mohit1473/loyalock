@@ -42,37 +42,6 @@ bank account. Loyalock recreates three of these patterns on a safe, fake target:
 3. Click **Block session**, **Lock account** or **Freeze all redemptions**: the attacker is stopped mid-attack.
 4. `python lab.py --mode secure` and repeat the attack: it fails from the first step.
 
-## Vulnerable and secure builds
-
-| Vulnerable build | Secure build |
-|---|---|
-| User input pasted into SQL (SQL injection) | Parameterised queries |
-| Plain-text passwords | Salted password hashes |
-| Unlimited login attempts | Lockout per IP and per account |
-| Login says whether an email is registered | One message for every failure |
-| Any staff role can open any profile | Role-based access; checkout staff can only search |
-| Profiles show birth date, full card number, passwords | Data minimisation and masking |
-| Redemption trusts the browser, no balance check | Server-side limits, balance check, daily cap |
-| No CSRF protection, no security headers | CSRF tokens, CSP and security headers |
-| Same session ID before and after login | New session ID at login and logout |
-| Database errors and passwords leak into messages and logs | Generic errors; only query templates are logged |
-
-## Run it
-
-```
-py -m venv .venv
-.venv\Scripts\activate
-python -m pip install -r requirements.txt
-python lab.py --reset
-python run.py
-```
-
-FreshCart opens at http://127.0.0.1:5000 and the SOC console at http://127.0.0.1:5001.
-`lab.py --reset` prints the demo logins. Switch builds from a second terminal with
-`python lab.py --mode vulnerable` or `--mode secure`. Run the tests with `python -m unittest`.
-
-How it fits together, the event schema and the project layout are in [docs/architecture.md](docs/architecture.md).
-
 ## Limitations
 
 Being clear about what this lab is not:
