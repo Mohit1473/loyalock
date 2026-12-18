@@ -2,89 +2,62 @@
 
 Attacking, detecting and securing a supermarket loyalty program: SQL injection, account takeover and points theft.
 
-Loyalock is a self-contained security lab. **FreshCart**, a fictional supermarket chain
-with 1,000 fake loyalty members, is the target. A separate **SOC console** is the
-defenders' tool. A **lab controller** switches FreshCart between a deliberately
-vulnerable build and a hardened one, so the same attack can be run against both and
-the difference shown side by side.
+Loyalock is a self-contained security lab built around **FreshCart**, a fictional supermarket
+with 1,000 fake loyalty members. FreshCart can run as a deliberately vulnerable build or a
+hardened one. A separate **SOC console** watches everything it does, so the same attack can be
+run against both builds, spotted as it happens, and **stopped live**.
 
-> Everything runs on your own computer with generated data. Both apps refuse
-> connections from anywhere but this computer, and the vulnerable build must never be
-> put online. FreshCart is not a real company.
+![SOC console session timeline with containment buttons](docs/images/soc-session.png)
 
 ## Why a supermarket loyalty program
 
-In December 2026, an Australian supermarket disclosed that attackers had accessed a
-loyalty database of around 14 million member records: names, dates of birth,
-addresses, emails, phone numbers and card numbers. Loyalty accounts have also long been
-targeted with reused passwords to steal points. Loyalock recreates three of those
-patterns on a safe, fake target:
+In December 2026, an Australian supermarket disclosed that attackers had accessed a loyalty
+database of around 14 million member records. Loyalty accounts are also a long-standing target
+for points theft, because points work like cash but are often protected less carefully than a
+bank account. Loyalock recreates three of these patterns on a safe, fake target:
 
-| Scenario | Target | Real-world pattern |
+| Scenario | Where | What the attacker gets |
 |---|---|---|
-| 1. Bulk member data theft | Staff portal member search | Mass export of loyalty member records |
-| 2. Account takeover | Rewards app login | Credential stuffing with passwords leaked elsewhere |
-| 3. Points theft | Rewards redemption | Draining a hijacked account's points |
+| Bulk member data theft | Staff portal search | Names, birth dates, card numbers, passwords |
+| Account takeover | Rewards app login | Access to other members' accounts |
+| Points theft | Voucher redemption | Points turned into vouchers, even below zero |
 
-## Architecture
+## What makes it different
 
-```
-                   python lab.py --mode vulnerable | secure
-                                    │  (sets mode, audited)
-                                    ▼
- ┌──────────────────────┐   events   ┌──────────────────────┐   reads   ┌──────────────────────┐
- │ FreshCart  :5000     │ ─────────▶ │ security.db          │ ◀──────── │ SOC console  :5001   │
- │ staff portal         │            │ events.jsonl (SIEM)  │           │ analysts only        │
- │ rewards app          │            │ soc_users, alerts    │           │ overview, events,    │
- └──────────┬───────────┘            └──────────────────────┘           │ sessions, audit      │
-            │ queries                                                    └──────────────────────┘
-            ▼
- ┌──────────────────────┐
- │ freshcart.db         │  members, staff, stores, products,
- │ (shop data)          │  transactions, redemptions
- └──────────────────────┘
-```
+- **A connected story, not isolated exercises.** Stolen data leads to stolen logins, which lead to drained points, the way real incidents unfold.
+- **Business-logic flaws, not just textbook bugs.** Points theft exploits a missing balance check and limit, the kind of flaw scanners don't find.
+- **Live containment on the vulnerable build.** Analysts can block a session, lock an account or freeze all redemptions mid-attack, and the attacker's next click is refused.
+- **Separated like a real company.** The shop, the security console and the lab controller are separate. Shop staff can't sign in to the SOC, and nobody on the website can turn security off.
+- **Everything is evidence.** Every login, query, record view, block and lift is a structured event, exportable as JSON lines for SIEM tools.
 
-The roles are kept apart the way a real company would keep them:
+## See it in action
 
-- **FreshCart** knows nothing about the SOC. It only writes security events, the way an
-  application ships its logs to a security team.
-- **The SOC console** has its own analyst accounts. Shop staff can't sign in to it, and
-  it can't change the lab mode.
-- **The lab mode** is set only from the command line. Nobody using the website can turn
-  its security off.
-- **Security data lives apart from shop data**, so an attacker who reaches the shop
-  database can't quietly erase the evidence.
+| The attacker's next click after containment | The SOC console's overview |
+|---|---|
+| ![Access blocked page](docs/images/attacker-blocked.png) | ![SOC overview](docs/images/soc-overview.png) |
 
-## Roadmap
-
-- [x] **Phase 1:** FreshCart target, separate SOC console, lab controller, structured security events, role-based access, record-access audit trail, secure-mode hardening, live containment, Docker, 65 tests
-- [ ] **Phase 2:** normal staff and shopper traffic simulator, canary members, honey accounts, detection rules mapped to MITRE ATT&CK
-- [ ] **Phase 3:** ML behaviour risk score with precision/recall and a validation gate, alert triage workflow, response playbooks
-- [ ] **Phase 4:** threat model, OWASP and ATT&CK mapping docs, CI security scans, breach report, demo video
+**Demo flow**
+1. `python lab.py --mode vulnerable`, then attack FreshCart in one browser window.
+2. In the SOC console, open the attacker's session timeline.
+3. Click **Block session**, **Lock account** or **Freeze all redemptions**: the attacker is stopped mid-attack.
+4. `python lab.py --mode secure` and repeat the attack: it fails from the first step.
 
 ## Vulnerable and secure builds
 
-| # | Vulnerable build | Secure build |
-|---|---|---|
-| 1 | Input pasted into SQL text (SQL injection) in staff login, member search and rewards login | Parameterised queries (`?` placeholders) |
-| 2 | Plain-text password columns | Salted password hashes |
-| 3 | Unlimited login attempts | Lockout after 5 failures in 5 minutes, per IP **and** per account |
-| 4 | Rewards login says whether an email is registered | One message for every failure |
-| 5 | Any staff role can open any member profile | Role-based access: checkout staff can search but not open profiles |
-| 6 | Profiles show every field, including date of birth, full card number and password columns | Data minimisation: masked card, no date of birth or credentials |
-| 7 | Search uses a full read/write connection | Read-only connection (least privilege), input capped at 50 characters |
-| 8 | Redemption trusts the number sent by the browser, with no balance check or limit | Server-side checks: 1–5 vouchers, enough points, 10,000-point daily cap, one transaction |
-| 9 | No CSRF protection on forms | CSRF token required on every form |
-| 10 | No security headers | CSP, frame denial, no MIME sniffing, no referrer, permissions policy |
-| 11 | Session cookie readable by scripts, no SameSite; same session ID before and after login and logout | HttpOnly, SameSite=Lax, 30-minute expiry; new session ID at login and at logout |
-| 12 | Database errors shown to the user | Generic message, details only in the security log |
-| 13 | Built query, password included, written to the log | Only the query template and parameters are logged |
+| Vulnerable build | Secure build |
+|---|---|
+| User input pasted into SQL (SQL injection) | Parameterised queries |
+| Plain-text passwords | Salted password hashes |
+| Unlimited login attempts | Lockout per IP and per account |
+| Login says whether an email is registered | One message for every failure |
+| Any staff role can open any profile | Role-based access; checkout staff can only search |
+| Profiles show birth date, full card number, passwords | Data minimisation and masking |
+| Redemption trusts the browser, no balance check | Server-side limits, balance check, daily cap |
+| No CSRF protection, no security headers | CSRF tokens, CSP and security headers |
+| Same session ID before and after login | New session ID at login and logout |
+| Database errors and passwords leak into messages and logs | Generic errors; only query templates are logged |
 
-Each pair sits side by side in `loyalock/queries.py` and `freshcart/__init__.py`, with
-comments naming the flaw and the fix.
-
-## Run it (Windows)
+## Run it
 
 ```
 py -m venv .venv
@@ -94,106 +67,35 @@ python lab.py --reset
 python run.py
 ```
 
-`lab.py --reset` prints the demo logins. Then open:
+FreshCart opens at http://127.0.0.1:5000 and the SOC console at http://127.0.0.1:5001.
+`lab.py --reset` prints the demo logins. Switch builds from a second terminal with
+`python lab.py --mode vulnerable` or `--mode secure`. Run the tests with `python -m unittest`.
 
-- **FreshCart:** http://127.0.0.1:5000
-- **SOC console:** http://127.0.0.1:5001
+How it fits together, the event schema and the project layout are in [docs/architecture.md](docs/architecture.md).
 
-To switch builds, open a second terminal (activate `.venv` there too):
+## Limitations
 
-```
-python lab.py --mode vulnerable
-python lab.py --mode secure
-python lab.py                   (show status)
-python lab.py --export events.jsonl
-python lab.py --logins          (every rewards app login, saved to data/member_logins.csv)
-```
+Being clear about what this lab is not:
 
-Run the tests (about 6 seconds):
+- **Lab only.** The vulnerable build must never be hosted. Both apps refuse connections from anywhere but the local computer.
+- **Synthetic data.** All members, purchases and passwords are generated. Behaviour in a real loyalty program is messier, so anything tuned here would need retuning on real traffic.
+- **One source address.** Every browser in the lab connects from 127.0.0.1, so IP-based lockout and blocking are blunt here. Real attackers rotate through many addresses, which is why secure mode also locks per account.
+- **Detection is still manual.** Today an analyst spots the attack in the console. Automatic detection rules and alerts are the next phase.
+- **No multi-factor authentication or account recovery.** Real rewards apps need MFA and password reset flows; their absence is a gap, not a design choice.
+- **Single-machine storage.** SQLite suits a lab. A production setup would use a server database and ship events to a central SIEM.
+- **HTTPS assumed in production.** Secure cookies and some headers only take full effect over HTTPS, which the local lab doesn't use.
+- **Docker setup not yet verified** end to end; running directly with Python is the tested path.
 
-```
-python -m unittest
-```
+## Roadmap
 
-### With Docker
-
-```
-docker compose up --build
-docker compose exec lab python lab.py --mode vulnerable
-```
-
-The container runs as an unprivileged user on a read-only filesystem, and its ports are
-published on `127.0.0.1` only.
-
-## The SOC console
-
-| Page | What an analyst uses it for |
-|---|---|
-| **Overview** | Last 24 hours at a glance: failed logins, denied actions, record views, redemptions, database errors, and failed logins grouped by source |
-| **Events** | Every security event, filterable by type, portal, outcome, actor, source and free text, with JSONL export |
-| **Session timeline** | Everything one browser session did, in order, linked to the session it came from before signing in |
-| **Response** | Live containment: block a session or source IP, lock a staff or rewards account, or freeze all redemptions (lockdown), each with a reason; lift blocks when the incident is over |
-| **Record access** | The audit trail: which staff opened which member profiles, and which attempts were denied |
-| **Alerts** | Triage queue for detection rules (Phase 2) |
-
-Analyst sign-ins, exports, blocks and lifts are themselves logged, as they would be in a real SOC.
-
-## Prevent, detect, respond
-
-Loyalock shows all three layers of defence:
-
-| Layer | In Loyalock | When it acts |
-|---|---|---|
-| **Prevent** | The secure build fixes the flaws | Before an attack |
-| **Detect** | Security events and the SOC console (detection rules in Phase 2) | During an attack |
-| **Respond** | Containment from the SOC console, enforced by FreshCart on every request | During an attack, **even on the vulnerable build** |
-
-### Demo flow
-
-1. `python lab.py --mode vulnerable`, then attack FreshCart in one browser window.
-2. In the SOC console, open the attacker's session timeline: every step is there.
-3. Click **Block session**, **Block IP**, **Lock account** or **Freeze all redemptions**.
-   The attacker's very next request gets *Access blocked*.
-4. `python lab.py --mode secure` and run the same attack again: it fails from the first step.
-
-That is the full incident cycle: attack, spot it, stop it live, then fix it for good.
-
-## Security event schema
-
-Every event is stored in `data/security.db` and appended to `data/events.jsonl`, one JSON
-object per line, ready for SIEM tools such as Splunk or Elastic.
-
-| Field | Meaning |
-|---|---|
-| `ts` | UTC time, ISO 8601 with milliseconds |
-| `request_id` | One HTTP request (also sent back as the `X-Request-ID` header) |
-| `session_id` | One browser session |
-| `app`, `portal` | `freshcart` (staff or rewards), `soc` or `lab` |
-| `event_type` | `auth.login`, `auth.logout`, `member.search`, `member.view`, `rewards.redeem`, `db.query`, `security.csrf_rejected`, `security.blocked`, `lab.mode_change`, `response.block`, `response.lift`, `soc.export` |
-| `actor`, `actor_role` | Who acted, or the username that was tried |
-| `src_ip`, `user_agent` | Where the request came from |
-| `target` | What it acted on, such as a member ID |
-| `outcome` | `success`, `failure`, `denied` or `error` |
-| `mode` | The lab mode at the time |
-| `details` | Event-specific fields, such as the SQL template, row count and timing for `db.query` |
-
-## Project layout
-
-| Path | What it is |
-|---|---|
-| `lab.py` | Lab controller: reset, mode, status, export |
-| `run.py` | Starts FreshCart and the SOC console together |
-| `freshcart/` | The target app and its templates |
-| `soc/` | The SOC console and its templates |
-| `loyalock/data.py` | Fake data (Faker, `example.com` emails, fictional phone range, made-up card numbers) |
-| `loyalock/queries.py` | Vulnerable and secure database queries, role rules |
-| `loyalock/security_store.py` | Security events, lab mode, analysts, containment blocks, alerts |
-| `loyalock/web.py` | Local-only guard, request IDs, CSRF, headers, session cookies |
-| `tests/` | 65 tests covering both builds, the console, containment and the lab controller |
+- [x] **Phase 1:** FreshCart, SOC console, lab controller, structured events, roles, audit trail, hardening, live containment
+- [ ] **Phase 2:** realistic traffic simulator, canary members, honey accounts, detection rules mapped to MITRE ATT&CK
+- [ ] **Phase 3:** ML behaviour risk score with precision and recall, alert triage, automatic response playbooks
+- [ ] **Phase 4:** threat model, CI security scans, incident report, demo video
 
 ## Ethics
 
-All attacks in this project are run only against this lab, on my own computer, with
-generated data. Attack techniques were learned in PortSwigger's Web Security Academy,
-which provides legal practice targets. Don't point any testing tool at a system you
-don't own or have written permission to test.
+All attacks are run only against this lab, on my own computer, with generated data. Attack
+techniques were learned in PortSwigger's Web Security Academy, which provides legal practice
+targets. FreshCart is not a real company. Don't point any testing tool at a system you don't own
+or have written permission to test.
