@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import event_table, severity %}
+{% block title %}Alert {{ a.id }} · Loyalock SOC{% endblock %}
+{% block heading %}Alert #{{ a.id }}: {{ a.title }}{% endblock %}
+{% block content %}
+<dl class="facts">
+  <div><dt>Severity</dt><dd>{{ severity(a.severity) }}</dd></div>
+  <div><dt>Status</dt><dd><span class="status st-{{ a.status }}">{{ a.status|replace('_', ' ') }}</span></dd></div>
+  <div><dt>Owner</dt><dd>{{ a.assignee or 'Unassigned' }}</dd></div>
+  <div><dt>Hits</dt><dd>{{ a.hits }}</dd></div>
+  <div><dt>First seen</dt><dd class="mono">{{ a.created|local_time }}</dd></div>
+  <div><dt>Last seen</dt><dd class="mono">{{ a.last_seen|local_time }}</dd></div>
+  <div><dt>Source IP</dt><dd class="mono">{{ a.src_ip or '—' }}</dd></div>
+  <div><dt>Session</dt><dd class="mono">{% if a.session_id %}<a href="{{ url_for('session_view', session_id=a.session_id) }}">{{ a.session_id }}</a>{% else %}—{% endif %}</dd></div>
+</dl>
+
+{% if rule %}
+<section class="rule-box">
+  <p><span class="mono">{{ rule.rule_id }}</span> · MITRE ATT&amp;CK <a href="{{ rule.mitre_url }}">{{ rule.mitre }} {{ rule.mitre_name }}</a></p>
+  <p>{{ rule.description }}</p>
+  {% if a.details %}<p class="details">{% for k, v in a.details.items() %}<span class="kv"><span class="muted">{{ k|replace('_', ' ') }}</span> {{ v if v is string or v is number else v|tojson }}</span>{% endfor %}</p>{% endif %}
+</section>
+{% endif %}
+
+<div class="alert-grid">
+  <section class="triage">
+    <h2>Triage</h2>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        {% for st in statuses %}<option value="{{ st }}" {{ 'selected' if a.status == st }}>{{ st|replace('_', ' ')|capitalize }}</option>{% endfor %}
+      </select>
+      <label for="note">Add a note</label>
+      <textarea id="note" name="note" rows="3" placeholder="Confirmed with the store manager: not a staff member."></textarea>
+      <label class="check"><input type="checkbox" name="assign" value="me" {{ 'checked' if not a.assignee }}> Assign to me</label>
+      <button type="submit" class="primary">Save</button>
+    </form>
+    {% if a.note_lines %}
+    <h3>Notes</h3>
+    <ul class="notes">{% for n in a.note_lines %}<li>{{ n }}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+  <section class="triage">
+    <h2>Respond</h2>
+    <p class="muted">Contain the activity behind this alert.</p>
+    {% if a.session_id %}<p><a class="button" href="{{ url_for('session_view', session_id=a.session_id) }}">Open session and contain</a></p>{% endif %}
+    {% if a.src_ip %}<p><a class="button" href="{{ url_for('response', kind='ip', value=a.src_ip) }}">Block source IP {{ a.src_ip }}</a></p>{% endif %}
+    <p><a class="button" href="{{ url_for('response') }}">Response page</a></p>
+  </section>
+</div>
+
+<h2>Related events</h2>
+<p class="muted">{{ 'The session behind this alert' if a.session_id else 'Recent events from this source' }}, oldest first.</p>
+{{ event_table(related, show_session=not a.session_id) }}
+{% endblock %}

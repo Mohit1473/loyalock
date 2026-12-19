@@ -38,3 +38,30 @@
 </table>
 </div>
 {% endmacro %}
+
+{% macro severity(sev) %}<span class="pill sev-{{ sev }}">{{ sev }}</span>{% endmacro %}
+
+{% macro alert_table(alerts, empty="No alerts here.") %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Last seen</th><th>Severity</th><th>Alert</th><th>ATT&amp;CK</th><th>Source</th><th class="num">Hits</th><th>Status</th><th>Owner</th></tr></thead>
+  <tbody>
+  {% for a in alerts %}
+    <tr class="sevrow-{{ a.severity }}">
+      <td class="mono"><a href="{{ url_for('alert_view', alert_id=a.id) }}">{{ a.id }}</a></td>
+      <td class="mono nowrap">{{ a.last_seen|local_time }}</td>
+      <td>{{ severity(a.severity) }}</td>
+      <td><a href="{{ url_for('alert_view', alert_id=a.id) }}">{{ a.title }}</a><br><span class="muted mono">{{ a.rule_id }} · {{ a.rule_key or '' }}</span></td>
+      <td class="mono">{{ a.mitre }}</td>
+      <td class="mono">{{ a.src_ip or '' }}</td>
+      <td class="num">{{ a.hits }}</td>
+      <td><span class="status st-{{ a.status }}">{{ a.status|replace('_', ' ') }}</span></td>
+      <td>{{ a.assignee or '' }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="9" class="empty">{{ empty }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}

@@ -66,9 +66,39 @@ FreshCart opens at http://127.0.0.1:5000 and the SOC console at http://127.0.0.1
 | Session timeline | Everything one browser session did, in order, with one-click containment |
 | Response | Lockdown switch, manual blocks, and lifting blocks when an incident is over |
 | Record access | Audit trail of which staff opened which member profiles |
-| Alerts | Triage queue for detection rules (Phase 2) |
+| Alerts | Open alerts from the detection rules, with triage: status, owner and notes |
 
 Analyst sign-ins, exports, blocks and lifts are logged too.
+
+## Detection
+
+Every FreshCart event is checked against these rules as it arrives
+(`loyalock/detections.py`). Repeats of the same activity add hits to one open alert,
+so a burst of 50 failed logins is one alert, not 50.
+
+| Rule | Detects | Severity | MITRE ATT&CK |
+|---|---|---|---|
+| LL-001 | A canary member record viewed or returned by a search | critical | T1213 Data from Information Repositories |
+| LL-002 | A login attempt on a honey account | high | T1110.004 Credential Stuffing |
+| LL-003 | 10+ failed logins from one address in 2 minutes | high | T1110 Brute Force |
+| LL-004 | Failed logins for 5+ accounts from one address in 10 minutes | high | T1110.004 Credential Stuffing |
+| LL-005 | SQL-shaped input, or a database error caused by user input | high | T1190 Exploit Public-Facing Application |
+| LL-006 | One staff account opening 15+ member profiles in 10 minutes | high | T1213 Data from Information Repositories |
+| LL-007 | More than 5 vouchers in one request, or 10,000+ points in 24 hours | high | T1657 Financial Theft |
+| LL-008 | A staff account refused member profiles 3+ times in 10 minutes | medium | T1078 Valid Accounts |
+
+**Trap records.** `lab.py --reset` turns three members into *canaries* (unusual
+surnames, no app login) and two app accounts into *honey accounts* (random passwords
+nobody uses). They look like any other record; which ones they are is stored only in
+the security database, and the login list hides the honey accounts.
+
+**False-positive check.** `python simulate.py --days 30` writes a month of normal
+staff and shopper behaviour (logins, look-ups, profile views, redemptions, the odd
+mistyped password) from documentation-range addresses, and reports any alert it
+raises. Across three 30-day runs (about 17,600 events) the rules raised none.
+
+**Triage.** Analysts move alerts through New, Investigating, Resolved or False
+positive, assign them and add notes. Every change is itself an audited event.
 
 ## Security event schema
 
@@ -98,6 +128,7 @@ per line.
 | `python lab.py --mode vulnerable` / `secure` | Switch FreshCart's build |
 | `python lab.py --logins` | List every rewards app login (fake members) to `data/member_logins.csv` |
 | `python lab.py --export FILE` | Write every event as JSON lines |
+| `python simulate.py --days 7` | Add a week of normal activity and report false positives |
 | `python run.py` | Start FreshCart and the SOC console |
 | `docker compose up --build` | Run both in Docker, published on 127.0.0.1 only |
 
@@ -113,4 +144,6 @@ per line.
 | `loyalock/queries.py` | Vulnerable and secure queries, role rules |
 | `loyalock/security_store.py` | Events, lab mode, analysts, blocks, alerts |
 | `loyalock/web.py` | Local-only guard, request IDs, CSRF, headers, session cookies |
-| `tests/` | 70 tests covering both builds, the console, containment and the lab controller |
+| `loyalock/detections.py` | Detection rules and their MITRE ATT&CK mapping |
+| `simulate.py` | Normal-traffic simulator |
+| `tests/` | 95 tests covering both builds, detection, the console, containment and the lab controller |

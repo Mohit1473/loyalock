@@ -13,7 +13,8 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template, 
                    session, url_for)
 
 from loyalock import config
-from loyalock.security_store import BLOCK_KINDS, FILTERABLE, SecurityStore
+from loyalock.detections import RULES
+from loyalock.security_store import ALERT_STATUSES, BLOCK_KINDS, FILTERABLE, SecurityStore
 from loyalock.web import check_csrf, client_ip, install, rotate_session
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +34,12 @@ def create_app(data_dir=None):
 
     @app.context_processor
     def template_globals():
-        return {"mode": g.get("mode"), "analyst": session.get("analyst_name")}
+        open_alerts = 0
+        if session.get("analyst"):
+            counts = store.alert_counts()
+            open_alerts = counts.get("new", 0) + counts.get("investigating", 0)
+        return {"mode": g.get("mode"), "analyst": session.get("analyst_name"),
+                "open_alerts": open_alerts, "rules": RULES}
 
     def event(event_type, outcome, actor=None, **details):
         store.log(app="soc", portal="soc", event_type=event_type, outcome=outcome,
@@ -102,7 +108,8 @@ def create_app(data_dir=None):
                    or e["event_type"] in ("rewards.redeem", "member.view")][:15]
         return render_template("overview.html", s=store.summary(),
                                failures=store.failed_logins_by_portal(), notable=notable,
-                               frozen=store.redemptions_frozen())
+                               frozen=store.redemptions_frozen(),
+                               latest_alerts=store.alerts(open_only=True)[:5])
 
     @app.route("/events")
     @analyst_required
@@ -213,7 +220,46 @@ def create_app(data_dir=None):
     @app.route("/alerts")
     @analyst_required
     def alerts():
-        return render_template("alerts.html", alerts=store.alerts())
+        view = request.args.get("view", "open")
+        if view == "open":
+            rows = store.alerts(open_only=True)
+        elif view in ALERT_STATUSES:
+            rows = store.alerts(status=view)
+        else:
+            view, rows = "all", store.alerts()
+        return render_template("alerts.html", alerts=rows, view=view,
+                               counts=store.alert_counts(), statuses=ALERT_STATUSES)
+
+    @app.route("/alerts/<int:alert_id>", methods=["GET", "POST"])
+    @analyst_required
+    def alert_view(alert_id):
+        alert = store.alert(alert_id)
+        if alert is None:
+            abort(404)
+        if request.method == "POST":
+            if not check_csrf():
+                abort(400)
+            status = request.form.get("status") or None
+            if status is not None and status not in ALERT_STATUSES:
+                abort(400)
+            note = request.form.get("note", "").strip()
+            assign = request.form.get("assign") == "me"
+            if status == alert["status"] and not note and not assign:
+                flash("Nothing changed.")
+                return redirect(url_for("alert_view", alert_id=alert_id))
+            store.update_alert(alert_id, session["analyst"], status=status, assign=assign,
+                               note=note)
+            event("alert.update", "success", session["analyst"], alert_id=alert_id,
+                  rule_id=alert["rule_id"], status_from=alert["status"],
+                  status_to=status or alert["status"], assigned=assign, noted=bool(note))
+            flash("Alert updated.", "ok")
+            return redirect(url_for("alert_view", alert_id=alert_id))
+        related = (store.session_timeline(alert["session_id"])[-50:]
+                   if alert["session_id"] else
+                   store.events({"src_ip": alert["src_ip"]}, limit=50)[0][::-1]
+                   if alert["src_ip"] else [])
+        return render_template("alert.html", a=alert, rule=RULES.get(alert["rule_id"]),
+                               related=related, statuses=ALERT_STATUSES)
 
     # ---- errors -----------------------------------------------------------
     @app.errorhandler(400)

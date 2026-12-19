@@ -14,7 +14,7 @@
     <nav aria-label="Console">
       {% set here = request.endpoint %}
       <a href="{{ url_for('overview') }}" class="{{ 'on' if here == 'overview' }}">Overview</a>
-      <a href="{{ url_for('alerts') }}" class="{{ 'on' if here == 'alerts' }}">Alerts</a>
+      <a href="{{ url_for('alerts') }}" class="{{ 'on' if here in ('alerts', 'alert_view') }}">Alerts{% if open_alerts %} <span class="count">{{ open_alerts }}</span>{% endif %}</a>
       <a href="{{ url_for('events') }}" class="{{ 'on' if here in ('events', 'session_view') }}">Events</a>
       <a href="{{ url_for('response') }}" class="{{ 'on' if here == 'response' }}">Response</a>
       <a href="{{ url_for('audit') }}" class="{{ 'on' if here == 'audit' }}">Record access</a>

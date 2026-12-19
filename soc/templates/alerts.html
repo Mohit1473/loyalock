@@ -1,22 +1,28 @@
 {% extends "base.html" %}
+{% from "_macros.html" import alert_table %}
 {% block title %}Alerts · Loyalock SOC{% endblock %}
 {% block heading %}Alerts{% endblock %}
 {% block content %}
-{% if alerts %}
+<nav class="tabs" aria-label="Alert views">
+  {% set open_n = counts.get('new', 0) + counts.get('investigating', 0) %}
+  <a href="{{ url_for('alerts', view='open') }}" class="{{ 'on' if view == 'open' }}">Open <span class="muted">{{ open_n }}</span></a>
+  {% for st in statuses %}
+  <a href="{{ url_for('alerts', view=st) }}" class="{{ 'on' if view == st }}">{{ st|replace('_', ' ')|capitalize }} <span class="muted">{{ counts.get(st, 0) }}</span></a>
+  {% endfor %}
+  <a href="{{ url_for('alerts', view='all') }}" class="{{ 'on' if view == 'all' }}">All</a>
+</nav>
+{{ alert_table(alerts, "No open alerts. The rules below are checking every FreshCart event." if view == "open" else "No alerts here.") }}
+
+<h2>Detection rules</h2>
+<p class="muted">Every FreshCart event is checked against these rules as it arrives. Repeats of the same activity add hits to one open alert.</p>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Raised</th><th>Rule</th><th>Alert</th><th>Severity</th><th>ATT&amp;CK</th><th>Status</th></tr></thead>
+  <thead><tr><th>Rule</th><th>Detects</th><th>Severity</th><th>MITRE ATT&amp;CK</th></tr></thead>
   <tbody>
-  {% for a in alerts %}
-    <tr><td class="mono">{{ a.created|local_time }}</td><td class="mono">{{ a.rule_id }}</td><td>{{ a.title }}</td><td><span class="pill sev-{{ a.severity }}">{{ a.severity }}</span></td><td class="mono">{{ a.mitre or '' }}</td><td>{{ a.status|replace('_', ' ') }}</td></tr>
+  {% for r in rules.values() %}
+    <tr><td class="mono nowrap">{{ r.rule_id }}</td><td><strong>{{ r.title }}</strong><br><span class="muted">{{ r.description }}</span></td><td><span class="pill sev-{{ r.severity }}">{{ r.severity }}</span></td><td><a href="{{ r.mitre_url }}">{{ r.mitre }}</a><br><span class="muted">{{ r.mitre_name }}</span></td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% else %}
-<section class="empty-state">
-  <h2>No alerts yet</h2>
-  <p>Detection rules arrive in Phase 2: canary member access, credential stuffing, unusual redemptions and bulk record access, each mapped to MITRE ATT&amp;CK. Until then, use <a href="{{ url_for('events') }}">Events</a> to investigate.</p>
-</section>
-{% endif %}
 {% endblock %}

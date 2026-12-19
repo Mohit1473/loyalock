@@ -194,7 +194,8 @@ def create_app(data_dir=None):
             func = q.member_search_secure if g.hardened else q.member_search_vulnerable
             rows, error = run_logged("staff", func, app.config["SHOP_DB"], term)
             event("member.search", "error" if error else "success", "staff",
-                  *current_actor("staff"), term=term[:200], results=len(rows or []))
+                  *current_actor("staff"), term=term[:200], results=len(rows or []),
+                  member_ids=_member_ids(rows))
             if error:
                 rows = []
                 error = "Search failed." if g.hardened else f"Database error: {error}"
@@ -343,6 +344,17 @@ def create_app(data_dir=None):
                                message="That page or record doesn't exist."), 404
 
     return app
+
+
+def _member_ids(rows):
+    """IDs of the members a search returned, so detection can spot trap records."""
+    ids = []
+    for row in rows or []:
+        try:
+            ids.append(row["id"])
+        except (IndexError, KeyError):
+            pass
+    return ids[:100]
 
 
 def _count_rows(result):

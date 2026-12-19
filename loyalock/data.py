@@ -136,6 +136,13 @@ DEMO_MEMBERS = [
 ]
 DEMO_MEMBER = DEMO_MEMBERS[0][:2]       # the main demo member
 
+# Trap records for detection (see loyalock/detections.py). They look like ordinary
+# members, so nothing in FreshCart gives them away.
+# Canary members: unusual surnames no genuine staff search would type, and no app login.
+CANARY_MEMBERS = [("Ines", "Quillfeather"), ("Rowan", "Vantrelle"), ("Odile", "Zarnowski")]
+# Honey accounts: rewards logins that no real person uses. Any attempt is suspicious.
+HONEY_ACCOUNTS = 2
+
 
 def connect(path, read_only=False):
     """Open the database. read_only=True is the 'least privilege' connection."""
@@ -196,6 +203,27 @@ def seed(path, members=1000, seed_value=42, now=None, progress=None):
             generate_password_hash(password) if password else None,
         ])
 
+    # Trap records replace the last few generated members.
+    traps = {"canary_members": [], "honey_accounts": []}
+    if members >= len(DEMO_MEMBERS) + len(CANARY_MEMBERS) + HONEY_ACCOUNTS + 5:
+        for offset, (first, last) in enumerate(CANARY_MEMBERS):
+            idx = members - 1 - offset
+            row = member_rows[idx]
+            if row[10]:
+                app_members -= 1
+            row[1], row[2] = first, last
+            row[3] = f"{first}.{last}{idx}@example.com".lower()
+            row[10], row[11], row[12] = 0, None, None
+            traps["canary_members"].append(idx + 1)          # member id = position + 1
+        for offset in range(HONEY_ACCOUNTS):
+            idx = members - 1 - len(CANARY_MEMBERS) - offset
+            row = member_rows[idx]
+            if not row[10]:
+                app_members += 1
+            password = fake.password(length=14, special_chars=False)
+            row[10], row[11], row[12] = 1, password, generate_password_hash(password)
+            traps["honey_accounts"].append(row[3])
+
     # Shopping history: the last 90 days.
     tx_rows, item_rows, red_rows = [], [], []
     tx_id = 0
@@ -246,4 +274,5 @@ def seed(path, members=1000, seed_value=42, now=None, progress=None):
 
     return {"members": len(member_rows), "app_members": app_members,
             "transactions": len(tx_rows), "items": len(item_rows),
-            "redemptions": len(red_rows), "stores": len(stores), "products": len(PRODUCTS)}
+            "redemptions": len(red_rows), "stores": len(stores), "products": len(PRODUCTS),
+            "traps": traps}

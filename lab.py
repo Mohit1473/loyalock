@@ -48,10 +48,12 @@ def logins():
     if not shop.exists():
         print("The lab isn't set up yet. Run:  python lab.py --reset")
         return 1
+    honey = {h.lower() for h in SecurityStore(data_dir, detect=False)
+             .get_json("honey_accounts", [])}
     with closing(sqlite3.connect(shop)) as conn:
-        rows = conn.execute(
+        rows = [r for r in conn.execute(
             "SELECT id, first_name, last_name, email, password_plain, points FROM members"
-            " WHERE has_app = 1 ORDER BY id").fetchall()
+            " WHERE has_app = 1 ORDER BY id") if r[3].lower() not in honey]
     out = data_dir / "member_logins.csv"
     with open(out, "w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)

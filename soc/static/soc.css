@@ -146,3 +146,31 @@ button.danger:hover { background: #95201a; }
 .contain-form { margin: 0; }
 .contained { margin: 0; padding: 7px 12px; border-radius: 6px; background: var(--bad-bg); color: var(--bad); font-size: 14px; font-weight: 600; }
 @media (max-width: 900px) { .block-form { grid-template-columns: 1fr; } }
+
+/* alerts */
+.count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px;
+         background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.tabs a { padding: 6px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--card); }
+.tabs a.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+tr.sevrow-critical td:first-child { box-shadow: inset 4px 0 0 var(--bad); }
+tr.sevrow-high td:first-child { box-shadow: inset 4px 0 0 #e07b39; }
+tr.sevrow-medium td:first-child { box-shadow: inset 4px 0 0 #e8b04a; }
+.sev-critical { background: var(--bad); color: #fff; }
+.status { font-size: 13px; font-weight: 600; }
+.st-new { color: var(--bad); }
+.st-investigating { color: var(--warn); }
+.st-resolved { color: var(--ok); }
+.st-false_positive { color: var(--muted); }
+.rule-box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 12px; }
+.rule-box p { margin: 4px 0; }
+.alert-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+.triage { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.triage h2 { margin-top: 0; }
+.triage label { margin: 10px 0 4px; }
+.triage label.check { display: flex; gap: 8px; align-items: center; color: var(--ink); }
+.triage label.check input { width: auto; }
+.triage button { margin-top: 12px; }
+textarea { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+.notes { padding-left: 18px; font-size: 13.5px; }
+@media (max-width: 900px) { .alert-grid { grid-template-columns: 1fr; } }

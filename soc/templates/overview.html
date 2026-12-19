@@ -1,10 +1,14 @@
 {% extends "base.html" %}
-{% from "_macros.html" import event_table %}
+{% from "_macros.html" import event_table, alert_table %}
 {% block title %}Overview · Loyalock SOC{% endblock %}
 {% block heading %}Overview{% endblock %}
 {% block content %}
 {% if frozen %}<p class="lockdown" role="status">Lockdown active: all FreshCart redemptions are frozen (block #{{ frozen.id }}). <a href="{{ url_for('response') }}">Manage</a></p>{% endif %}
 <p class="muted">Last 24 hours of FreshCart activity.</p>
+{% if latest_alerts %}
+<h2>Open alerts</h2>
+{{ alert_table(latest_alerts) }}
+{% endif %}
 <div class="tiles">
   <a class="tile {{ 'warn' if s.open_alerts }}" href="{{ url_for('alerts') }}"><span>Open alerts</span><strong>{{ s.open_alerts }}</strong></a>
   <a class="tile {{ 'warn' if s.failed_logins >= 10 }}" href="{{ url_for('events', event_type='auth.login', outcome='failure') }}"><span>Failed logins</span><strong>{{ '{:,}'.format(s.failed_logins) }}</strong></a>

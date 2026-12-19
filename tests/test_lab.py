@@ -170,7 +170,10 @@ class TestLabController(Lab):
         with open(self.dir / "member_logins.csv", newline="", encoding="utf-8") as fh:
             rows = list(csv.DictReader(fh))
         app_members = self.shop("SELECT COUNT(*) FROM members WHERE has_app = 1")[0][0]
-        self.assertEqual(len(rows), app_members)
+        honey = self.store.get_json("honey_accounts")
+        self.assertEqual(len(honey), 2)
+        self.assertEqual(len(rows), app_members - len(honey))      # honey accounts stay hidden
+        self.assertFalse({r["email"] for r in rows} & set(honey))
         # every listed login really works
         for row in rows[:3] + rows[-2:]:
             with self.subTest(email=row["email"]):
@@ -510,7 +513,7 @@ class TestSocConsole(Lab):
 
     def test_alerts_page_empty_state(self):
         self.analyst_login()
-        self.assertIn(b"No alerts yet", self.soc.get("/alerts").data)
+        self.assertIn(b"No open alerts", self.soc.get("/alerts").data)
 
     def test_login_redirect_only_to_local_paths(self):
         tok = token(self.soc.get("/login"))

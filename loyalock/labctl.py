@@ -15,6 +15,9 @@ def reset(data_dir=None, members=1000, keep_events=False, progress=None):
     if not keep_events:
         store.clear_events()
     store.add_analyst(*DEMO_ANALYST)
+    traps = counts.pop("traps", {})
+    store.set_json("canary_members", traps.get("canary_members", []))
+    store.set_json("honey_accounts", traps.get("honey_accounts", []))
     set_mode("secure", data_dir, store=store, reason="reset")
     return counts
 

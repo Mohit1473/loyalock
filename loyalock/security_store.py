@@ -80,11 +80,18 @@ CREATE TABLE IF NOT EXISTS alerts (
     src_ip     TEXT,
     details    TEXT,
     assignee   TEXT,
-    notes      TEXT
+    notes      TEXT,
+    rule_key   TEXT,                     -- what the rule grouped on (an IP, account, member...)
+    hits       INTEGER NOT NULL DEFAULT 1,
+    last_seen  TEXT,
+    event_id   INTEGER                   -- the event that raised it first
 );
+CREATE INDEX IF NOT EXISTS idx_alerts_open ON alerts(rule_id, rule_key, status);
 """
 
 MODES = ("vulnerable", "secure")
+ALERT_STATUSES = ("new", "investigating", "resolved", "false_positive")
+SEVERITIES = ("low", "medium", "high", "critical")
 BLOCK_KINDS = {
     "session": "Session",
     "ip": "Source IP",
@@ -107,17 +114,30 @@ def now_utc():
 
 
 class SecurityStore:
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, detect=True):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.path = self.data_dir / "security.db"
         self.jsonl_path = self.data_dir / "events.jsonl"
         self._file_lock = threading.Lock()
+        self.detect = detect
         with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
+            self._migrate(conn)
             conn.executescript(SCHEMA)
             conn.execute("INSERT OR IGNORE INTO settings VALUES ('mode', 'secure')")
             conn.commit()
+
+    @staticmethod
+    def _migrate(conn):
+        """Add columns that newer versions expect to an alerts table made by an older one."""
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
+        if not cols:
+            return
+        for name, kind in (("rule_key", "TEXT"), ("hits", "INTEGER NOT NULL DEFAULT 1"),
+                           ("last_seen", "TEXT"), ("event_id", "INTEGER")):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE alerts ADD COLUMN {name} {kind}")
 
     def _connect(self):
         conn = sqlite3.connect(self.path, timeout=10)
@@ -139,9 +159,9 @@ class SecurityStore:
     # ---- events -------------------------------------------------------------
     def log(self, *, app, event_type, outcome, mode, portal=None, request_id=None,
             session_id=None, actor=None, actor_role=None, src_ip=None, user_agent=None,
-            target=None, details=None):
+            target=None, details=None, ts=None):
         record = {
-            "ts": now_utc(), "request_id": request_id, "session_id": session_id,
+            "ts": ts or now_utc(), "request_id": request_id, "session_id": session_id,
             "app": app, "portal": portal, "event_type": event_type, "actor": actor,
             "actor_role": actor_role, "src_ip": src_ip, "user_agent": user_agent,
             "target": None if target is None else str(target), "outcome": outcome,
@@ -157,7 +177,31 @@ class SecurityStore:
             record["id"] = cur.lastrowid
         with self._file_lock, open(self.jsonl_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, default=str) + "\n")
+        if self.detect:
+            from .detections import evaluate      # imported here to avoid a cycle
+            evaluate(self, record)
         return record["id"]
+
+    # ---- settings stored as JSON (trap records, ...) -------------------------
+    def get_json(self, key, default=None):
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def set_json(self, key, value):
+        with closing(self._connect()) as conn:
+            conn.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, json.dumps(value)))
+            conn.commit()
+
+    def count(self, where, params):
+        """COUNT(*) over events with a caller-written WHERE clause (used by detections)."""
+        with closing(self._connect()) as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM events WHERE {where}", params).fetchone()[0]
+
+    def scalar(self, sql, params):
+        with closing(self._connect()) as conn:
+            row = conn.execute(sql, params).fetchone()
+        return row[0] if row else None
 
     def recent_failures(self, portal, minutes, ip=None, username=None, any_mode=False):
         """Failed logins in the last `minutes`, by IP or by account.
@@ -333,15 +377,83 @@ class SecurityStore:
                                " LIMIT 1").fetchone()
         return dict(row) if row else None
 
-    # ---- alerts (populated by detection rules in Phase 2) -------------------
-    def alerts(self, status=None):
+    # ---- alerts: raised by detection rules, triaged by analysts -------------
+    def raise_alert(self, *, rule_id, title, severity, mitre, rule_key, event, details=None,
+                    dedup_minutes=30):
+        """Open an alert, or add a hit to an open one for the same rule and key.
+
+        Repeated activity (50 failed logins in a burst) becomes one alert with a
+        hit count, not 50 alerts, which keeps the analyst's queue readable."""
+        ts = event["ts"]
+        since = (datetime.fromisoformat(ts) - timedelta(minutes=dedup_minutes)).isoformat(
+            timespec="milliseconds")
         with closing(self._connect()) as conn:
-            if status:
+            row = conn.execute(
+                "SELECT id FROM alerts WHERE rule_id=? AND rule_key IS ? AND status IN"
+                " ('new','investigating') AND last_seen>=? ORDER BY id DESC LIMIT 1",
+                (rule_id, rule_key, since)).fetchone()
+            if row:
+                conn.execute("UPDATE alerts SET hits = hits + 1, last_seen=? WHERE id=?",
+                             (ts, row["id"]))
+                conn.commit()
+                return row["id"], False
+            cur = conn.execute(
+                "INSERT INTO alerts (created, rule_id, title, severity, mitre, status, session_id,"
+                " src_ip, details, rule_key, hits, last_seen, event_id)"
+                " VALUES (?,?,?,?,?, 'new', ?,?,?,?, 1, ?, ?)",
+                (ts, rule_id, title, severity, mitre, event.get("session_id"),
+                 event.get("src_ip"), json.dumps(details or {}, default=str), rule_key, ts,
+                 event.get("id")))
+            conn.commit()
+            return cur.lastrowid, True
+
+    def alerts(self, status=None, open_only=False):
+        with closing(self._connect()) as conn:
+            if open_only:
+                rows = conn.execute("SELECT * FROM alerts WHERE status IN ('new','investigating')"
+                                    " ORDER BY id DESC").fetchall()
+            elif status:
                 rows = conn.execute("SELECT * FROM alerts WHERE status=? ORDER BY id DESC",
                                     (status,)).fetchall()
             else:
                 rows = conn.execute("SELECT * FROM alerts ORDER BY id DESC").fetchall()
-        return [dict(r) for r in rows]
+        return [self._alert(r) for r in rows]
+
+    def alert(self, alert_id):
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        return self._alert(row) if row else None
+
+    def update_alert(self, alert_id, analyst, status=None, assign=False, note=None):
+        alert = self.alert(alert_id)
+        if alert is None:
+            return None
+        if status is not None and status not in ALERT_STATUSES:
+            raise ValueError(f"status must be one of {ALERT_STATUSES}")
+        notes = alert["notes"] or ""
+        if note:
+            notes += f"[{now_utc()}] {analyst}: {note.strip()[:1000]}\n"
+        with closing(self._connect()) as conn:
+            conn.execute("UPDATE alerts SET status=?, assignee=?, notes=? WHERE id=?",
+                         (status or alert["status"], analyst if assign else alert["assignee"],
+                          notes or None, alert_id))
+            conn.commit()
+        return self.alert(alert_id)
+
+    def alert_counts(self):
+        with closing(self._connect()) as conn:
+            return {r[0]: r[1] for r in conn.execute(
+                "SELECT status, COUNT(*) FROM alerts GROUP BY status")}
+
+    @staticmethod
+    def _alert(row):
+        d = dict(row)
+        try:
+            d["details"] = json.loads(d["details"]) if d.get("details") else {}
+        except ValueError:
+            d["details"] = {"raw": d["details"]}
+        d["note_lines"] = [n for n in (d.get("notes") or "").splitlines() if n]
+        return d
 
     # ---- analysts -----------------------------------------------------------
     def add_analyst(self, username, password, display_name):
