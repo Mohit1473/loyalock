@@ -20,7 +20,7 @@ FreshCart opens at http://127.0.0.1:5000 and the SOC console at http://127.0.0.1
 |---|---|
 | User input pasted into SQL (SQL injection) | Parameterised queries |
 | Plain-text passwords | Salted password hashes |
-| Unlimited login attempts | Lockout per IP and per account |
+| Unlimited login attempts | Lockout per IP and per account, with a frozen sign-in form and countdown (the server refuses attempts regardless) |
 | Login says whether an email is registered | One message for every failure |
 | Any staff role can open any profile | Role-based access; checkout staff can only search |
 | Profiles show birth date, full card number, passwords | Data minimisation and masking |
@@ -146,4 +146,4 @@ per line.
 | `loyalock/web.py` | Local-only guard, request IDs, CSRF, headers, session cookies |
 | `loyalock/detections.py` | Detection rules and their MITRE ATT&CK mapping |
 | `simulate.py` | Normal-traffic simulator |
-| `tests/` | 95 tests covering both builds, detection, the console, containment and the lab controller |
+| `tests/` | 102 tests covering both builds, detection, the console, containment and the lab controller |

@@ -285,6 +285,66 @@ class TestStaffPortal(Lab):
             self.staff_login(password="nope")
         self.assertEqual(self.staff_login().status_code, 302)
 
+    def frozen(self, page):
+        return ("Too many failed attempts" in page and
+                re.search(r'<fieldset class="sign-in" disabled>', page) is not None and
+                "lockout.js" in page)
+
+    def test_form_freezes_on_the_failure_that_locks(self):
+        for _ in range(config.LOCKOUT_FAILURES - 1):
+            page = self.staff_login(password="nope").get_data(as_text=True)
+            self.assertFalse(self.frozen(page))
+            self.assertIn("Wrong username or password.", page)
+        resp = self.staff_login(password="nope")
+        page = resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 401)
+        self.assertTrue(self.frozen(page))
+        self.assertNotIn("Wrong username or password.", page)
+        self.assertRegex(page, r'data-seconds="(29\d|300)"')
+        self.assertRegex(page, r'class="countdown"[^>]*>[45]:\d\d<')
+
+    def test_form_stays_frozen_when_reopened(self):
+        for _ in range(config.LOCKOUT_FAILURES):
+            self.staff_login(password="nope")
+        self.assertTrue(self.frozen(self.fc.get("/staff/login").get_data(as_text=True)))
+
+    def test_server_refuses_even_if_the_form_is_bypassed(self):
+        for _ in range(config.LOCKOUT_FAILURES):
+            self.staff_login(password="nope")
+        resp = self.staff_login()                 # correct password, posted directly
+        self.assertEqual(resp.status_code, 429)
+        self.assertTrue(self.frozen(resp.get_data(as_text=True)))
+
+    def test_countdown_reflects_when_failures_happened(self):
+        four_min_ago = datetime.now(timezone.utc).timestamp() - 240
+        for i in range(config.LOCKOUT_FAILURES):
+            self.store.log(app="freshcart", portal="staff", event_type="auth.login",
+                           outcome="failure", mode="secure", actor="someone",
+                           src_ip="127.0.0.1", details={"reason": "bad_credentials"},
+                           ts=datetime.fromtimestamp(four_min_ago + i, timezone.utc)
+                           .isoformat(timespec="milliseconds"))
+        page = self.fc.get("/staff/login").get_data(as_text=True)
+        seconds = int(re.search(r'data-seconds="(\d+)"', page).group(1))
+        self.assertTrue(55 <= seconds <= 61, seconds)
+
+    def test_form_unfreezes_after_the_lock_expires(self):
+        six_min_ago = datetime.now(timezone.utc).timestamp() - 360
+        for i in range(config.LOCKOUT_FAILURES):
+            self.store.log(app="freshcart", portal="staff", event_type="auth.login",
+                           outcome="failure", mode="secure", actor=MANAGER,
+                           src_ip="127.0.0.1", details={"reason": "bad_credentials"},
+                           ts=datetime.fromtimestamp(six_min_ago + i, timezone.utc)
+                           .isoformat(timespec="milliseconds"))
+        self.assertFalse(self.frozen(self.fc.get("/staff/login").get_data(as_text=True)))
+        self.assertEqual(self.staff_login().status_code, 302)
+
+    def test_vulnerable_mode_never_freezes(self):
+        self.mode("vulnerable")
+        for _ in range(config.LOCKOUT_FAILURES + 1):
+            page = self.staff_login(password="nope").get_data(as_text=True)
+        self.assertFalse(self.frozen(page))
+        self.assertFalse(self.frozen(self.fc.get("/staff/login").get_data(as_text=True)))
+
     def test_checkout_role_cannot_open_profiles_in_secure_mode(self):
         self.staff_login(CHECKOUT, CHECKOUT_PW)
         page = self.fc.get("/staff/members?q=a").get_data(as_text=True)
@@ -364,6 +424,16 @@ class TestRewards(Lab):
                            outcome="failure", mode="secure", actor=EMAIL,
                            src_ip=f"198.51.100.{i}", details={"reason": "bad_credentials"})
         self.assertEqual(self.member_login().status_code, 429)
+
+    def test_rewards_form_freezes_with_countdown(self):
+        for _ in range(config.LOCKOUT_FAILURES):
+            resp = self.member_login(password="nope")
+        page = resp.get_data(as_text=True)
+        self.assertIn("Too many failed attempts", page)
+        self.assertIn('<fieldset class="sign-in" disabled>', page)
+        self.assertNotIn("Email or password is incorrect.", page)
+        page = self.fc.get("/rewards/login").get_data(as_text=True)
+        self.assertIn('<fieldset class="sign-in" disabled>', page)
 
     def test_redeem_deducts_and_is_logged(self):
         self.member_login()

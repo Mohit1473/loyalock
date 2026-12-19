@@ -86,12 +86,24 @@ def create_app(data_dir=None):
         event("security.csrf_rejected", "denied", portal, actor, role, path=request.path)
         return False
 
+    def lock_seconds(portal, username=None):
+        """Seconds left on a sign-in lockout for this visitor (and account, if given).
+        Secure mode only: the vulnerable build has no lockout."""
+        if not g.hardened:
+            return 0
+        args = (portal, config.LOCKOUT_MINUTES, config.LOCKOUT_FAILURES)
+        seconds = store.lockout_seconds(*args, ip=client_ip())
+        if username:
+            seconds = max(seconds, store.lockout_seconds(*args, username=username))
+        return seconds
+
     def locked_out(portal, username):
-        ip = client_ip()
-        return (store.recent_failures(portal, config.LOCKOUT_MINUTES, ip=ip)
-                >= config.LOCKOUT_FAILURES or
-                store.recent_failures(portal, config.LOCKOUT_MINUTES, username=username)
-                >= config.LOCKOUT_FAILURES)
+        return lock_seconds(portal, username) > 0
+
+    def login_page(template, portal, status=200, username=None):
+        """Render a sign-in page. While locked, the form is frozen with a countdown.
+        The freeze is only for people: the server refuses every attempt anyway."""
+        return render_template(template, locked_for=lock_seconds(portal, username)), status
 
     def sign_in(portal, values):
         """Start the signed-in session. Secure mode issues a new session ID."""
@@ -145,7 +157,7 @@ def create_app(data_dir=None):
     @app.route("/staff/login", methods=["GET", "POST"])
     def staff_login():
         if request.method == "GET":
-            return render_template("staff_login.html")
+            return login_page("staff_login.html", "staff")
         if not csrf_ok("staff"):
             abort(400)
         username = request.form.get("username", "")
@@ -153,8 +165,7 @@ def create_app(data_dir=None):
 
         if g.hardened and locked_out("staff", username):
             event("auth.login", "failure", "staff", username, reason="locked_out")
-            flash(f"Too many failed attempts. Try again in {config.LOCKOUT_MINUTES} minutes.")
-            return render_template("staff_login.html"), 429
+            return login_page("staff_login.html", "staff", 429, username)
 
         func = q.staff_login_secure if g.hardened else q.staff_login_vulnerable
         # In vulnerable mode the built query, password included, reaches the
@@ -164,7 +175,7 @@ def create_app(data_dir=None):
             event("auth.login", "failure", "staff", row["username"], row["role"],
                   reason="account_locked")
             flash("This account is locked. Contact FreshCart security.")
-            return render_template("staff_login.html"), 403
+            return login_page("staff_login.html", "staff", 403)
         if row is not None:
             previous = sign_in("staff", {"staff": row["username"], "staff_role": row["role"]})
             event("auth.login", "success", "staff", row["username"], row["role"],
@@ -173,9 +184,10 @@ def create_app(data_dir=None):
 
         event("auth.login", "failure", "staff", username,
               reason="db_error" if error else "bad_credentials")
-        flash(f"Database error: {error}" if error and not g.hardened   # FLAW: leaks internals
-              else "Wrong username or password.")                      # FIX: generic
-        return render_template("staff_login.html"), 401
+        if not locked_out("staff", username):
+            flash(f"Database error: {error}" if error and not g.hardened   # FLAW: leaks internals
+                  else "Wrong username or password.")                      # FIX: generic
+        return login_page("staff_login.html", "staff", 401, username)
 
     @app.route("/staff/logout", methods=["POST"])
     def staff_logout():
@@ -226,7 +238,7 @@ def create_app(data_dir=None):
     @app.route("/rewards/login", methods=["GET", "POST"])
     def rewards_login():
         if request.method == "GET":
-            return render_template("rewards_login.html")
+            return login_page("rewards_login.html", "rewards")
         if not csrf_ok("rewards"):
             abort(400)
         email = request.form.get("email", "")
@@ -234,8 +246,7 @@ def create_app(data_dir=None):
 
         if g.hardened and locked_out("rewards", email):
             event("auth.login", "failure", "rewards", email, reason="locked_out")
-            flash(f"Too many failed attempts. Try again in {config.LOCKOUT_MINUTES} minutes.")
-            return render_template("rewards_login.html"), 429
+            return login_page("rewards_login.html", "rewards", 429, email)
 
         func = q.rewards_login_secure if g.hardened else q.rewards_login_vulnerable
         result, error = run_logged("rewards", func, app.config["SHOP_DB"], email, password)
@@ -245,7 +256,7 @@ def create_app(data_dir=None):
             event("auth.login", "failure", "rewards", row["email"], "member",
                   reason="account_locked")
             flash("This account is locked. Contact FreshCart support.")
-            return render_template("rewards_login.html"), 403
+            return login_page("rewards_login.html", "rewards", 403)
         if outcome == "ok":
             previous = sign_in("rewards", {"member_id": row["id"], "member_email": row["email"],
                                            "member_name": row["first_name"]})
@@ -255,14 +266,15 @@ def create_app(data_dir=None):
 
         event("auth.login", "failure", "rewards", email, reason=outcome)
         if g.hardened:
-            flash("Email or password is incorrect.")                        # FIX: one answer
+            if not locked_out("rewards", email):
+                flash("Email or password is incorrect.")                    # FIX: one answer
         elif outcome == "no_such_email":
             flash("There's no FreshCart Rewards account with that email.")  # FLAW
         elif outcome == "wrong_password":
             flash("Incorrect password for this account.")                   # FLAW
         else:
             flash(f"Database error: {error}")                               # FLAW
-        return render_template("rewards_login.html"), 401
+        return login_page("rewards_login.html", "rewards", 401, email)
 
     @app.route("/rewards/logout", methods=["POST"])
     def rewards_logout():

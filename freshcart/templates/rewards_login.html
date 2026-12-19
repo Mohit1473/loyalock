@@ -4,13 +4,17 @@
 <section class="card narrow">
   <h1>FreshCart Rewards</h1>
   <p class="meta">Sign in to see your points and redeem vouchers.</p>
+  {% include "_lockout.html" %}
   <form method="post" action="{{ url_for('rewards_login') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="email">Email</label>
-    <input id="email" name="email" type="email" autocomplete="email" required autofocus>
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
-    <button type="submit" class="primary">Sign in</button>
+    <fieldset class="sign-in"{% if locked_for %} disabled{% endif %}>
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" required{% if not locked_for %} autofocus{% endif %}>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="primary">Sign in</button>
+    </fieldset>
   </form>
 </section>
 {% endblock %}
+{% block scripts %}{% if locked_for %}<script src="{{ url_for('static', filename='lockout.js') }}"></script>{% endif %}{% endblock %}

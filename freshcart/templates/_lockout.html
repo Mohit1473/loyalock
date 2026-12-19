@@ -1,0 +1,8 @@
+{# Shown above a sign-in form while this visitor is locked out. lockout.js counts down
+   and unfreezes the form; the server keeps refusing attempts until the lock lifts. #}
+{% if locked_for %}
+<p class="flash lockout" id="lockout" role="alert" data-seconds="{{ locked_for }}">
+  Too many failed attempts. Try again in
+  <strong class="countdown" aria-live="off">{{ '%d:%02d'|format(locked_for // 60, locked_for % 60) }}</strong>.
+</p>
+{% endif %}

@@ -13,6 +13,7 @@ Keeping this separate means an attacker who gets into the shop database
 can't quietly erase the evidence.
 """
 import json
+import math
 import sqlite3
 import threading
 from contextlib import closing
@@ -209,19 +210,39 @@ class SecurityStore:
         FreshCart counts only secure-mode failures, so attempts made while the
         lab was vulnerable don't lock anyone out later. The SOC console is
         always hardened, so it passes any_mode=True."""
+        return len(self._failure_times(portal, minutes, ip, username, any_mode))
+
+    def lockout_seconds(self, portal, minutes, failures, ip=None, username=None,
+                        any_mode=False):
+        """Seconds until a lockout lifts, or 0 if there is none.
+
+        The lock holds while `failures` or more failed logins fall inside the
+        last `minutes`, so it lifts when the oldest of the latest `failures`
+        attempts ages out of that window."""
+        times = self._failure_times(portal, minutes, ip, username, any_mode)
+        if len(times) < failures:
+            return 0
+        unlock = datetime.fromisoformat(times[-failures]) + timedelta(minutes=minutes)
+        left = (unlock - datetime.now(timezone.utc)).total_seconds()
+        return max(1, math.ceil(left)) if left > 0 else 0
+
+    def _failure_times(self, portal, minutes, ip, username, any_mode):
+        """Timestamps of counted failed logins in the window, oldest first.
+        Attempts refused because of a lockout don't extend it."""
         if (ip is None) == (username is None):
             raise ValueError("give exactly one of ip or username")
         column, value = ("src_ip", ip) if ip is not None else ("actor", username)
         since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(
             timespec="milliseconds")
         with closing(self._connect()) as conn:
-            return conn.execute(
-                f"SELECT COUNT(*) FROM events WHERE portal=? AND {column}=?"
+            rows = conn.execute(
+                f"SELECT ts FROM events WHERE portal=? AND {column}=?"
                 " AND event_type='auth.login' AND outcome='failure'"
                 + ("" if any_mode else " AND mode='secure'") +
                 " AND COALESCE(json_extract(details, '$.reason'), '') != 'locked_out'"
-                " AND ts>=?",
-                (portal, value, since)).fetchone()[0]
+                " AND ts>=? ORDER BY ts",
+                (portal, value, since)).fetchall()
+        return [r[0] for r in rows]
 
     def events(self, filters=None, limit=100, offset=0, search=None):
         """Newest first. filters: exact matches on FILTERABLE columns."""
