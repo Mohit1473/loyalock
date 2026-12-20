@@ -16,9 +16,62 @@
 
 {% if rule %}
 <section class="rule-box">
-  <p><span class="mono">{{ rule.rule_id }}</span> · MITRE ATT&amp;CK <a href="{{ rule.mitre_url }}">{{ rule.mitre }} {{ rule.mitre_name }}</a></p>
+  <p><span class="mono">{{ rule.rule_id }}</span> · {% if rule.mitre %}MITRE ATT&amp;CK <span class="mono">{{ rule.mitre }}</span> {{ rule.mitre_name }}{% else %}{{ rule.mitre_name }}{% endif %}</p>
   <p>{{ rule.description }}</p>
-  {% if a.details %}<p class="details">{% for k, v in a.details.items() %}<span class="kv"><span class="muted">{{ k|replace('_', ' ') }}</span> {{ v if v is string or v is number else v|tojson }}</span>{% endfor %}</p>{% endif %}
+  {% if rule.kind == 'model' and a.details %}
+  <p><strong>Risk {{ '%.0f'|format(a.details.risk or 0) }}</strong> for {{ a.details.portal }} activity from {{ a.src_ip }} in the hour from {{ a.details.window_start|local_time('%d %b %H:00') }}.{% if a.details.accounts %} Accounts: {{ a.details.accounts|join(', ') }}.{% endif %}</p>
+  {% if a.details.reasons %}<p>Why it stands out:</p><ul class="reasons">{% for why in a.details.reasons %}<li>{{ why }}</li>{% endfor %}</ul>{% endif %}
+  <p><a href="{{ url_for('risk_view') }}">Risk page</a> · <a href="{{ url_for('model_card') }}">Model card</a></p>
+  {% elif a.details %}<p class="details">{% for k, v in a.details.items() %}<span class="kv"><span class="muted">{{ k|replace('_', ' ') }}</span> {{ v if v is string or v is number else v|tojson }}</span>{% endfor %}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if pb %}
+<section class="playbook" id="playbook">
+  <div class="pb-head">
+    <h2>Playbook</h2>
+    <p class="pb-progress"><strong>{{ pb.done }} of {{ pb.total }}</strong> steps done · {{ pb.required_done }} of {{ pb.required }} required</p>
+  </div>
+  <p class="pb-goal">{{ pb.book.goal }}</p>
+  {% for phase in pb.phases %}{% if phase.steps %}
+  <h3 class="pb-phase">{{ phase.label }}</h3>
+  <ol class="pb-steps">
+    {% for item in phase.steps %}{% set s = item.step %}
+    <li class="{{ 'done' if item.done }}">
+      <div class="pb-text">
+        <p>{{ s.text }}{% if s.required %} <span class="req">required</span>{% endif %}</p>
+        <p class="muted">{{ s.why }}</p>
+        {% if item.done %}<p class="pb-by">Done by {{ item.done.by }} at {{ item.done.at|local_time }}</p>{% endif %}
+        <div class="pb-actions">
+          {% if item.link %}<a class="button" href="{{ item.link }}">{{ {'timeline': 'Open session timeline', 'events_source': 'Events from this source', 'events_actor': 'Events for this account', 'db_errors': 'Database errors from this source', 'record_access': 'Record access', 'risk': 'Risk page', 'response': 'Response page'}[s.action] }}</a>{% endif %}
+          {% for t in item.targets %}
+            {% if t.blocked %}<span class="contained">{{ t.label|replace('Block ', '')|replace('Lock ', '')|replace('Freeze all ', '') }}: blocked</span>
+            {% else %}
+            <form method="post" action="{{ url_for('add_block') }}" class="contain-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="kind" value="{{ t.kind }}">
+              <input type="hidden" name="value" value="{{ t.value }}">
+              <input type="hidden" name="alert_id" value="{{ a.id }}">
+              <input type="hidden" name="reason" value="Alert #{{ a.id }}: {{ a.title }}">
+              <input type="hidden" name="next" value="{{ url_for('alert_view', alert_id=a.id) }}#playbook">
+              <button type="submit" class="danger">{{ t.label }}</button>
+            </form>
+            {% endif %}
+          {% endfor %}
+          {% if item.targets and item.targets[0].kind == 'ip' and item.targets[0].value in ('127.0.0.1', '::1') %}<span class="muted small">In the lab every browser shares this address, so this blocks everyone. Prefer the session or account steps.</span>{% endif %}
+          {% if item.unavailable %}<span class="muted small">Nothing to block for this alert.</span>{% endif %}
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('alert_step', alert_id=a.id) }}" class="pb-toggle">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="step" value="{{ s.step_id }}">
+        <input type="hidden" name="done" value="{{ '0' if item.done else '1' }}">
+        <button type="submit" class="{{ 'ghost' if item.done else '' }}" aria-label="{{ 'Undo' if item.done else 'Mark done' }}: {{ s.text }}">{{ 'Undo' if item.done else 'Mark done' }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}{% endfor %}
 </section>
 {% endif %}
 
@@ -33,20 +86,26 @@
       </select>
       <label for="note">Add a note</label>
       <textarea id="note" name="note" rows="3" placeholder="Confirmed with the store manager: not a staff member."></textarea>
+      <p class="hint">Closing (resolved or false positive) needs a note. If required steps are left, the note records why.</p>
       <label class="check"><input type="checkbox" name="assign" value="me" {{ 'checked' if not a.assignee }}> Assign to me</label>
       <button type="submit" class="primary">Save</button>
     </form>
-    {% if a.note_lines %}
+    {% if a.note_items %}
     <h3>Notes</h3>
-    <ul class="notes">{% for n in a.note_lines %}<li>{{ n }}</li>{% endfor %}</ul>
+    <ul class="notes">{% for n in a.note_items %}<li>{% if n.at %}<span class="muted">{{ n.at|local_time('%d %b %H:%M') }} · {{ n.by }}</span><br>{% endif %}{{ n.text }}</li>{% endfor %}</ul>
     {% endif %}
   </section>
   <section class="triage">
-    <h2>Respond</h2>
-    <p class="muted">Contain the activity behind this alert.</p>
-    {% if a.session_id %}<p><a class="button" href="{{ url_for('session_view', session_id=a.session_id) }}">Open session and contain</a></p>{% endif %}
-    {% if a.src_ip %}<p><a class="button" href="{{ url_for('response', kind='ip', value=a.src_ip) }}">Block source IP {{ a.src_ip }}</a></p>{% endif %}
-    <p><a class="button" href="{{ url_for('response') }}">Response page</a></p>
+    <h2>Response</h2>
+    {% if times %}
+    <dl class="times">{% for label, mins in times %}<div><dt>{{ label }}</dt><dd>{{ mins|duration }} after the alert</dd></div>{% endfor %}</dl>
+    {% else %}<p class="muted">No one has acted on this alert yet.</p>{% endif %}
+    {% if blocks %}
+    <h3>Blocks placed from this alert</h3>
+    <ul class="notes">{% for b in blocks %}<li>#{{ b.id }} {{ b.kind|replace('_', ' ') }} <span class="mono">{{ b.value }}</span>: {{ 'active' if b.active else 'lifted by ' ~ b.lifted_by }}</li>{% endfor %}</ul>
+    {% endif %}
+    <p><a class="button" href="{{ url_for('alert_report', alert_id=a.id) }}">Download incident report</a></p>
+    <p><a href="{{ url_for('response') }}">Response page</a> · lift blocks when the incident is over</p>
   </section>
 </div>
 

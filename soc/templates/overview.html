@@ -9,8 +9,24 @@
 <h2>Open alerts</h2>
 {{ alert_table(latest_alerts) }}
 {% endif %}
+{% if model and top_risk %}
+<h2>Highest behaviour risk</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th class="num">Risk</th><th>Hour</th><th>Portal</th><th>Source</th><th>Why it stands out</th></tr></thead>
+  <tbody>
+  {% for r in top_risk %}
+    <tr><td class="num"><span class="risk {{ 'risk-high' if r.flagged else 'risk-mid' if r.risk >= 40 else 'risk-low' }}">{{ '%.0f'|format(r.risk) }}</span></td><td class="mono nowrap">{{ r.hour|local_time('%d %b %H:00') }}</td><td>{{ r.portal }}</td><td class="mono">{{ r.src_ip }}</td><td>{{ (r.reasons|map(attribute='text')|join('; ')) or 'Ordinary activity' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted"><a href="{{ url_for('risk_view') }}">All risk scores</a>{% if not model.passed %} · The model failed its validation gate, so it isn't raising alerts.{% endif %}</p>
+{% endif %}
 <div class="tiles">
   <a class="tile {{ 'warn' if s.open_alerts }}" href="{{ url_for('alerts') }}"><span>Open alerts</span><strong>{{ s.open_alerts }}</strong></a>
+  <a class="tile" href="{{ url_for('alerts', view='all') }}"><span>Median time to contain, 7 days</span><strong>{{ metrics.median_contained|duration }}</strong><small>{{ metrics.contained }} of {{ metrics.alerts }} alerts contained</small></a>
+  <a class="tile" href="{{ url_for('alerts', view='resolved') }}"><span>Median time to close, 7 days</span><strong>{{ metrics.median_closed|duration }}</strong><small>{{ metrics.closed }} of {{ metrics.alerts }} alerts closed</small></a>
   <a class="tile {{ 'warn' if s.failed_logins >= 10 }}" href="{{ url_for('events', event_type='auth.login', outcome='failure') }}"><span>Failed logins</span><strong>{{ '{:,}'.format(s.failed_logins) }}</strong></a>
   <a class="tile" href="{{ url_for('events', event_type='auth.login', outcome='success') }}"><span>Successful logins</span><strong>{{ '{:,}'.format(s.logins) }}</strong></a>
   <a class="tile" href="{{ url_for('audit') }}"><span>Member records opened</span><strong>{{ '{:,}'.format(s.member_views) }}</strong></a>

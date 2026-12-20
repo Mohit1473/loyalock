@@ -26,8 +26,12 @@ class Rule:
     mitre_name: str
     description: str
 
+    kind: str = "rule"           # rule (checked on every event) or model (batch scored)
+
     @property
     def mitre_url(self):
+        if not self.mitre:
+            return None
         return "https://attack.mitre.org/techniques/" + self.mitre.replace(".", "/") + "/"
 
 
@@ -61,6 +65,11 @@ RULES = {r.rule_id: r for r in [
          "Valid Accounts",
          "A signed-in staff account was refused member profiles 3 or more times within "
          "10 minutes: probing beyond its role."),
+    Rule("LL-009", "Unusual behaviour (risk model)", "medium", "",
+         "Behaviour anomaly: no single technique",
+         "The behaviour risk model scored an hour of activity from one source at 70 or "
+         "more: far from anything in normal FreshCart traffic. Reasons are listed on "
+         "the alert. Raised only by a model that passed its validation gate.", "model"),
 ]}
 
 FAILED_BURST = (10, 2)          # failures, minutes

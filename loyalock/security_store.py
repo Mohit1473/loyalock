@@ -14,6 +14,7 @@ can't quietly erase the evidence.
 """
 import json
 import math
+import re
 import sqlite3
 import threading
 from contextlib import closing
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS blocks (
     created_by TEXT NOT NULL,
     active     INTEGER NOT NULL DEFAULT 1,
     lifted     TEXT,
-    lifted_by  TEXT
+    lifted_by  TEXT,
+    alert_id   INTEGER                   -- the alert it was placed from, if any
 );
 CREATE INDEX IF NOT EXISTS idx_blocks_active ON blocks(active, kind, value);
 
@@ -85,13 +87,19 @@ CREATE TABLE IF NOT EXISTS alerts (
     rule_key   TEXT,                     -- what the rule grouped on (an IP, account, member...)
     hits       INTEGER NOT NULL DEFAULT 1,
     last_seen  TEXT,
-    event_id   INTEGER                   -- the event that raised it first
+    event_id   INTEGER,                  -- the event that raised it first
+    playbook   TEXT,                     -- JSON: {step_id: {"by": analyst, "at": time}}
+    acknowledged TEXT,                   -- first analyst action
+    contained  TEXT,                     -- first block placed from the alert
+    closed     TEXT                      -- resolved or marked a false positive
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_open ON alerts(rule_id, rule_key, status);
 """
 
 MODES = ("vulnerable", "secure")
 ALERT_STATUSES = ("new", "investigating", "resolved", "false_positive")
+CLOSED_STATUSES = ("resolved", "false_positive")
+NOTE_LINE = re.compile(r"^\[([^\]]+)\] ([^:]+): (.*)$")
 SEVERITIES = ("low", "medium", "high", "critical")
 BLOCK_KINDS = {
     "session": "Session",
@@ -114,6 +122,19 @@ def now_utc():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def minutes_between(start, end):
+    """Minutes from one stored timestamp to another (never negative)."""
+    a, b = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    return max(0.0, (b - a).total_seconds() / 60)
+
+
+def _median(values):
+    if not values:
+        return None
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+
+
 class SecurityStore:
     def __init__(self, data_dir, detect=True):
         self.data_dir = Path(data_dir)
@@ -131,14 +152,19 @@ class SecurityStore:
 
     @staticmethod
     def _migrate(conn):
-        """Add columns that newer versions expect to an alerts table made by an older one."""
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
-        if not cols:
-            return
-        for name, kind in (("rule_key", "TEXT"), ("hits", "INTEGER NOT NULL DEFAULT 1"),
-                           ("last_seen", "TEXT"), ("event_id", "INTEGER")):
-            if name not in cols:
-                conn.execute(f"ALTER TABLE alerts ADD COLUMN {name} {kind}")
+        """Add columns that newer versions expect to tables made by an older one."""
+        wanted = {"alerts": (("rule_key", "TEXT"), ("hits", "INTEGER NOT NULL DEFAULT 1"),
+                             ("last_seen", "TEXT"), ("event_id", "INTEGER"),
+                             ("playbook", "TEXT"), ("acknowledged", "TEXT"),
+                             ("contained", "TEXT"), ("closed", "TEXT")),
+                  "blocks": (("alert_id", "INTEGER"),)}
+        for table, columns in wanted.items():
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if not cols:
+                continue
+            for name, kind in columns:
+                if name not in cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def _connect(self):
         conn = sqlite3.connect(self.path, timeout=10)
@@ -266,6 +292,16 @@ class SecurityStore:
             for r in conn.execute(f"SELECT * FROM events {where} ORDER BY id", params):
                 yield self._row(r)
 
+    def events_since(self, since, app=None):
+        """Events at or after `since` (UTC ISO), oldest first."""
+        sql, params = "SELECT * FROM events WHERE ts>=?", [since]
+        if app:
+            sql += " AND app=?"
+            params.append(app)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(sql + " ORDER BY ts, id", params).fetchall()
+        return [self._row(r) for r in rows]
+
     def distinct(self, column):
         if column not in FILTERABLE:
             raise ValueError("unknown column")
@@ -338,8 +374,10 @@ class SecurityStore:
             self.jsonl_path.unlink()
 
     # ---- containment: blocks set by analysts, enforced by FreshCart ---------
-    def add_block(self, kind, value, reason, created_by):
-        """Returns (block_id, created). An identical active block is reused."""
+    def add_block(self, kind, value, reason, created_by, alert_id=None):
+        """Returns (block_id, created). An identical active block is reused.
+        alert_id links the block to the alert it was placed from, which marks the
+        alert contained (the first time) for response-time measurement."""
         if kind not in BLOCK_KINDS:
             raise ValueError(f"kind must be one of {tuple(BLOCK_KINDS)}")
         value = "all" if kind == "redemptions" else (value or "").strip()
@@ -351,12 +389,20 @@ class SecurityStore:
             row = conn.execute("SELECT id FROM blocks WHERE active=1 AND kind=? AND value=?",
                                (kind, value)).fetchone()
             if row:
-                return row["id"], False
-            cur = conn.execute(
-                "INSERT INTO blocks (created, kind, value, reason, created_by)"
-                " VALUES (?,?,?,?,?)", (now_utc(), kind, value, reason.strip()[:300], created_by))
+                block_id, created = row["id"], False
+            else:
+                cur = conn.execute(
+                    "INSERT INTO blocks (created, kind, value, reason, created_by, alert_id)"
+                    " VALUES (?,?,?,?,?,?)",
+                    (now_utc(), kind, value, reason.strip()[:300], created_by, alert_id))
+                block_id, created = cur.lastrowid, True
+            if alert_id:
+                now = now_utc()
+                conn.execute("UPDATE alerts SET contained=COALESCE(contained, ?),"
+                             " acknowledged=COALESCE(acknowledged, ?) WHERE id=?",
+                             (now, now, alert_id))
             conn.commit()
-            return cur.lastrowid, True
+            return block_id, created
 
     def lift_block(self, block_id, lifted_by):
         with closing(self._connect()) as conn:
@@ -452,14 +498,69 @@ class SecurityStore:
         if status is not None and status not in ALERT_STATUSES:
             raise ValueError(f"status must be one of {ALERT_STATUSES}")
         notes = alert["notes"] or ""
+        now = now_utc()
         if note:
-            notes += f"[{now_utc()}] {analyst}: {note.strip()[:1000]}\n"
+            notes += f"[{now}] {analyst}: {note.strip()[:1000]}\n"
+        new_status = status or alert["status"]
+        acted = new_status != alert["status"] or note or assign
+        closed = alert["closed"]
+        if new_status in CLOSED_STATUSES:
+            closed = closed or now
+        else:
+            closed = None                                  # reopened
         with closing(self._connect()) as conn:
-            conn.execute("UPDATE alerts SET status=?, assignee=?, notes=? WHERE id=?",
-                         (status or alert["status"], analyst if assign else alert["assignee"],
-                          notes or None, alert_id))
+            conn.execute("UPDATE alerts SET status=?, assignee=?, notes=?, closed=?,"
+                         " acknowledged=COALESCE(acknowledged, ?) WHERE id=?",
+                         (new_status, analyst if assign else alert["assignee"],
+                          notes or None, closed, now if acted else None, alert_id))
             conn.commit()
         return self.alert(alert_id)
+
+    def set_playbook_step(self, alert_id, step_id, done, analyst):
+        """Tick or untick a playbook step. Returns the updated alert."""
+        alert = self.alert(alert_id)
+        if alert is None:
+            return None
+        steps = dict(alert["playbook"])
+        if done:
+            steps.setdefault(step_id, {"by": analyst, "at": now_utc()})
+        else:
+            steps.pop(step_id, None)
+        with closing(self._connect()) as conn:
+            conn.execute("UPDATE alerts SET playbook=?, acknowledged=COALESCE(acknowledged, ?)"
+                         " WHERE id=?", (json.dumps(steps), now_utc(), alert_id))
+            conn.commit()
+        return self.alert(alert_id)
+
+    def alert_blocks(self, alert_id):
+        with closing(self._connect()) as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM blocks WHERE alert_id=? ORDER BY id", (alert_id,))]
+
+    def response_metrics(self, days=7):
+        """Median minutes from alert to acknowledged, contained and closed, for alerts
+        raised in the last `days`, plus how many reached each stage."""
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
+            timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT created, acknowledged, contained, closed FROM alerts"
+                                " WHERE created>=?", (since,)).fetchall()
+        out = {"days": days, "alerts": len(rows)}
+        for stage in ("acknowledged", "contained", "closed"):
+            mins = sorted(minutes_between(r["created"], r[stage]) for r in rows if r[stage])
+            out[stage] = len(mins)
+            out[f"median_{stage}"] = _median(mins)
+        return out
+
+    def update_alert_details(self, alert_id, details, last_seen, only_open=True):
+        """Refresh what a batch-scored alert shows (the ML risk alert is re-scored
+        as its window fills up). Resolved alerts are left as the analyst closed them."""
+        with closing(self._connect()) as conn:
+            conn.execute(
+                "UPDATE alerts SET details=?, last_seen=MAX(last_seen, ?) WHERE id=?"
+                + (" AND status IN ('new','investigating')" if only_open else ""),
+                (json.dumps(details, default=str), last_seen, alert_id))
+            conn.commit()
 
     def alert_counts(self):
         with closing(self._connect()) as conn:
@@ -473,7 +574,16 @@ class SecurityStore:
             d["details"] = json.loads(d["details"]) if d.get("details") else {}
         except ValueError:
             d["details"] = {"raw": d["details"]}
+        try:
+            d["playbook"] = json.loads(d["playbook"]) if d.get("playbook") else {}
+        except ValueError:
+            d["playbook"] = {}
         d["note_lines"] = [n for n in (d.get("notes") or "").splitlines() if n]
+        d["note_items"] = []
+        for line in d["note_lines"]:
+            m = NOTE_LINE.match(line)
+            d["note_items"].append({"at": m[1], "by": m[2], "text": m[3]} if m else
+                                   {"at": None, "by": None, "text": line})
         return d
 
     # ---- analysts -----------------------------------------------------------

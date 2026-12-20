@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Model card · Loyalock SOC{% endblock %}
+{% block heading %}Risk model card{% endblock %}
+{% block content %}
+{% if not model %}
+<section class="empty-state">
+  <h2>No risk model yet</h2>
+  <pre><code>python simulate.py --days 60
+python risk.py --train</code></pre>
+</section>
+{% else %}
+{% set rep = model.report %}{% set m = rep.metrics %}{% set g = rep.gate %}
+<p class="model-status {{ 'ok' if model.passed else 'bad' }}">
+  {% if model.passed %}Passed its validation gate: in use, raising alert LL-009.{% else %}Failed its validation gate: not raising alerts.{% endif %}
+  Trained {{ model.trained_at|local_time('%d %b %Y %H:%M') }}.
+</p>
+
+<h2>What it does</h2>
+<p class="prose">Scores each hour of activity from one source on one portal by how far it sits from normal FreshCart behaviour. The detection rules catch attacks we can describe in advance; this model is there for behaviour no rule was written for. It's a k-nearest-neighbour distance model (k = {{ model.k }}), one per portal, trained only on normal traffic. A window's score is its average distance to the {{ model.k }} most similar normal windows. The alert threshold is the {{ model.percentile }}th percentile of the training windows' own scores, shown as risk 70.</p>
+
+<h2>Validation</h2>
+<p class="prose">Measured on a test set the model never saw: {{ rep.holdout_days }} days of fresh normal traffic ({{ m.normal_windows }} windows) and {{ m.incidents }} labelled incidents. k was chosen beforehand on a separate tuning set; the threshold was fixed in advance.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Measure</th><th class="num">Result</th><th class="num">Gate</th><th>Passed</th></tr></thead>
+  <tbody>
+    <tr><td>Recall: incidents caught</td><td class="num">{{ '%.1f'|format(m.recall * 100) }}%</td><td class="num">≥ {{ '%.0f'|format(gate.recall * 100) }}%</td><td>{{ 'Yes' if g.checks.recall else 'No' }}</td></tr>
+    <tr><td>Precision: flags that were real incidents</td><td class="num">{{ '%.1f'|format(m.precision * 100) }}%</td><td class="num">≥ {{ '%.0f'|format(gate.precision * 100) }}%</td><td>{{ 'Yes' if g.checks.precision else 'No' }}</td></tr>
+    <tr><td>False-positive rate: normal windows flagged</td><td class="num">{{ '%.2f'|format(m.false_positive_rate * 100) }}% <span class="muted">({{ m.false_positives }})</span></td><td class="num">≤ {{ '%.0f'|format(gate.false_positive_rate * 100) }}%</td><td>{{ 'Yes' if g.checks.false_positive_rate else 'No' }}</td></tr>
+    <tr><td>Stability: repeated runs with other seeds that pass</td><td class="num">{{ rep.stability.passed }} of {{ rep.stability.runs|length }}</td><td class="num">≥ {{ rep.stability.required }}</td><td>{{ 'Yes' if g.stable else 'No' }}</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">Precision depends on how common incidents are. This test mix has about one incident for every {{ (m.normal_windows / m.incidents)|round|int }} normal windows, far more than real traffic, so read it as a property of this test, not a production figure.</p>
+
+<h2>Rules and model together</h2>
+<p class="prose">The same test events also went through the eight detection rules. Rules caught {{ '%.0f'|format(m.rules_recall * 100) }}% of incidents with {{ m.rules_false_positives }} false alarms; the model caught {{ '%.0f'|format(m.recall * 100) }}%; together they caught {{ '%.0f'|format(m.combined_recall * 100) }}%.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Incident</th><th>Form</th><th class="num">Tested</th><th class="num">Rules</th><th class="num">Model</th><th class="num">Either</th><th class="num">Median risk</th></tr></thead>
+  <tbody>
+  {% for t in rep.by_type %}
+    <tr class="{{ 'miss' if t.either < t.count }}">
+      <td>{% if not t.subtle %}<strong>{{ t.title }}</strong><br><span class="muted">{{ t.about }}</span>{% endif %}</td>
+      <td>{{ 'subtle' if t.subtle else 'obvious' }}</td>
+      <td class="num">{{ t.count }}</td>
+      <td class="num">{{ t.rules }}</td>
+      <td class="num">{{ t.model }}</td>
+      <td class="num">{{ t.either }}</td>
+      <td class="num">{{ '%.0f'|format(t.median_risk) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">Subtle forms stay under the rule thresholds on purpose. Highlighted rows are incidents that neither rules nor model caught every time.</p>
+
+<h2>Repeated runs</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Run</th><th>Seeds (tuning, test)</th><th class="num">k</th><th class="num">Recall</th><th class="num">Precision</th><th class="num">False positives</th><th>Passed</th></tr></thead>
+  <tbody>
+  {% for r in rep.stability.runs %}
+    <tr><td>{{ 'Main' if loop.first else loop.index }}</td><td class="mono">{{ r.tuning_seed }}, {{ r.test_seed }}</td><td class="num">{{ r.k }} <span class="muted">at {{ r.percentile }}</span></td><td class="num">{{ '%.1f'|format(r.recall * 100) }}%</td><td class="num">{{ '%.1f'|format(r.precision * 100) }}%</td><td class="num">{{ '%.2f'|format(r.false_positive_rate * 100) }}%</td><td>{{ 'Yes' if r.passed else 'No' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Choosing k</h2>
+<p class="prose">Each k was tried on the tuning set. The one with the highest recall and a false-positive rate under {{ '%.2f'|format(rep.tuning.fpr_target * 100) }}% was chosen (a margin below the gate's {{ '%.0f'|format(gate.false_positive_rate * 100) }}%). Each cell shows recall, then the false-positive rate.</p>
+<p class="prose">The threshold is not tuned. An earlier version tuned it too, choosing between the 99th and 99.9th percentiles, but that overfitted the tuning set: it chased the noise in a few hundred normal windows and passed only 3 of 5 repeated runs on one lab. With the threshold fixed in advance, the same lab passed 5 of 5.</p>
+{% set pcts = rep.tuning.results|map(attribute='percentile')|unique|list %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th class="num">k</th>{% for p in pcts %}<th class="num">{{ p }}th percentile</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for k in rep.tuning.results|map(attribute='k')|unique %}
+    <tr><td class="num">{{ k }}</td>
+    {% for p in pcts %}{% for r in rep.tuning.results if r.k == k and r.percentile == p %}
+      <td class="num {{ 'chosen' if k == rep.tuning.chosen_k and p == rep.tuning.chosen_percentile }}">{{ '%.0f'|format(r.recall * 100) }}% · {{ '%.2f'|format(r.false_positive_rate * 100) }}%</td>
+    {% endfor %}{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Inputs</h2>
+<p class="prose">Counts per window, log-scaled. Staff: {% for f in features.staff %}{{ f|replace('_', ' ') }}{{ ', ' if not loop.last }}{% endfor %}. Rewards: {% for f in features.rewards %}{{ f|replace('_', ' ') }}{{ ', ' if not loop.last }}{% endfor %}. Trained on {{ '{:,}'.format(model.rows|length) }} windows of the lab's simulated normal history.</p>
+
+<h2>Limitations</h2>
+<ul class="prose">
+  <li><strong>Synthetic data.</strong> Normal traffic and incidents are both simulated, by the same project. Real behaviour is messier, and real attackers adapt. These numbers show the method works, not how it would do in a real shop.</li>
+  <li><strong>Known gaps.</strong> Look at the table above: the model struggles with account takeovers that look like an ordinary visit. Rules cover some of what it misses, and it covers much of what they miss.</li>
+  <li><strong>Unusual isn't the same as malicious.</strong> A legitimate but rare task, like a big refund investigation, can score high. That's why it raises a medium alert for an analyst to review, not an automatic block.</li>
+  <li><strong>Windows are per source address.</strong> An attacker spreading activity across many addresses or hours dilutes the signal.</li>
+  <li><strong>The baseline ages.</strong> Behaviour changes over time, so the model should be retrained and revalidated regularly.</li>
+</ul>
+{% endif %}
+{% endblock %}

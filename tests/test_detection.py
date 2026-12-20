@@ -50,8 +50,11 @@ class TestTrapRecords(Detection):
 
 class TestRules(Detection):
     def test_every_rule_has_mitre_mapping(self):
-        self.assertEqual(len(RULES), 8)
+        self.assertEqual(len(RULES), 9)
         for rule in RULES.values():
+            if rule.kind == "model":                   # LL-009: behaviour anomaly, no technique
+                self.assertEqual(rule.mitre_url, None)
+                continue
             self.assertRegex(rule.mitre, r"^T\d{4}(\.\d{3})?$")
             self.assertTrue(rule.mitre_url.startswith("https://attack.mitre.org/techniques/T"))
 
@@ -158,7 +161,9 @@ class TestTriage(Detection):
         self.analyst_login()
         page = self.soc.get(f"/alerts/{alert['id']}").get_data(as_text=True)
         self.assertIn("Login attempt on a honey account", page)
-        self.assertIn("https://attack.mitre.org/techniques/T1110/004/", page)
+        self.assertIn("T1110.004", page)
+        self.assertIn("Brute Force: Credential Stuffing", page)
+        self.assertNotIn("attack.mitre.org", page)          # shown as text, no outside links
         self.assertIn("auth.login", page)
         self.assertEqual(self.soc.get("/alerts/9999").status_code, 404)
 

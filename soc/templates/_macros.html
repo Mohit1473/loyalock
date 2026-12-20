@@ -52,7 +52,7 @@
       <td class="mono nowrap">{{ a.last_seen|local_time }}</td>
       <td>{{ severity(a.severity) }}</td>
       <td><a href="{{ url_for('alert_view', alert_id=a.id) }}">{{ a.title }}</a><br><span class="muted mono">{{ a.rule_id }} · {{ a.rule_key or '' }}</span></td>
-      <td class="mono">{{ a.mitre }}</td>
+      <td class="mono">{{ a.mitre or '—' }}</td>
       <td class="mono">{{ a.src_ip or '' }}</td>
       <td class="num">{{ a.hits }}</td>
       <td><span class="status st-{{ a.status }}">{{ a.status|replace('_', ' ') }}</span></td>

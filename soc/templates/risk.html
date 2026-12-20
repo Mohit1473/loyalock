@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Risk · Loyalock SOC{% endblock %}
+{% block heading %}Behaviour risk{% endblock %}
+{% block content %}
+{% if not model %}
+<section class="empty-state">
+  <h2>No risk model yet</h2>
+  <p>The model learns from normal FreshCart traffic. Create two months of it, then train and validate the model:</p>
+  <pre><code>python simulate.py --days 60
+python risk.py --train</code></pre>
+  <p class="muted">Until then, the detection rules keep working as usual.</p>
+</section>
+{% else %}
+  {% set m = model.report.metrics %}
+  {% if model.passed %}
+  <p class="model-status ok">Model in use. It passed its validation gate: it caught {{ '%.0f'|format(m.recall * 100) }}% of test incidents with {{ '%.1f'|format(m.false_positive_rate * 100) }}% false positives. <a href="{{ url_for('model_card') }}">Model card</a></p>
+  {% else %}
+  <p class="model-status bad">This model failed its validation gate, so it isn't raising alerts. Scores are shown for review only. <a href="{{ url_for('model_card') }}">See why</a></p>
+  {% endif %}
+
+  <p class="muted">Each row is one hour of activity from one source on one portal, compared with normal FreshCart behaviour. A risk of 70 or more raises alert LL-009.</p>
+
+  <nav class="tabs" aria-label="Risk views">
+    <a href="{{ url_for('risk_view') }}" class="{{ 'on' if show != 'flagged' }}">Highest risk <span class="muted">{{ total }} windows</span></a>
+    <a href="{{ url_for('risk_view', show='flagged') }}" class="{{ 'on' if show == 'flagged' }}">Flagged <span class="muted">{{ flagged }}</span></a>
+  </nav>
+  <div class="table-wrap">
+  <table class="risk-table">
+    <thead><tr><th class="num">Risk</th><th>Hour</th><th>Portal</th><th>Source</th><th>Accounts</th><th>Why it stands out</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set key = r.portal ~ ':' ~ r.src_ip ~ ':' ~ r.hour %}
+      <tr>
+        <td class="num"><span class="risk {{ 'risk-high' if r.flagged else 'risk-mid' if r.risk >= 40 else 'risk-low' }}">{{ '%.0f'|format(r.risk) }}</span></td>
+        <td class="mono nowrap">{{ r.hour|local_time('%d %b %H:00') }}</td>
+        <td>{{ r.portal }}</td>
+        <td class="mono">{{ r.src_ip }}</td>
+        <td class="accounts">{{ r.actors[:3]|join(', ') or '—' }}{% if r.actors|length > 3 %} <span class="muted">+{{ r.actors|length - 3 }}</span>{% endif %}</td>
+        <td>
+          {% if r.reasons %}
+          <ul class="reasons">{% for why in r.reasons %}<li>{{ why.text }}{% if why.normal %} <span class="muted">({{ why.normal }})</span>{% endif %}</li>{% endfor %}</ul>
+          {% else %}<span class="muted">Ordinary activity</span>{% endif %}
+        </td>
+        <td class="nowrap">
+          {% if alert_ids.get(key) %}<a href="{{ url_for('alert_view', alert_id=alert_ids[key]) }}">Alert #{{ alert_ids[key] }}</a><br>{% endif %}
+          <a href="{{ url_for('events', portal=r.portal, src_ip=r.src_ip) }}">Events</a>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="empty">{{ 'Nothing flagged in the last 24 hours.' if show == 'flagged' else 'No FreshCart activity in the last 24 hours.' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endif %}
+{% endblock %}

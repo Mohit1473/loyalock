@@ -26,8 +26,10 @@ bank account. Loyalock recreates three of these patterns on a safe, fake target:
 
 - **A connected story, not isolated exercises.** Stolen data leads to stolen logins, which lead to drained points, the way real incidents unfold.
 - **Business-logic flaws, not just textbook bugs.** Points theft exploits a missing balance check and limit, the kind of flaw scanners don't find.
-- **Detection that's tested both ways.** Eight rules, each mapped to MITRE ATT&CK and backed by canary records and honey accounts, fire on attacks and stayed silent across a month of simulated normal traffic.
+- **Detection that's tested both ways.** Eight rules, each mapped to MITRE ATT&CK and backed by canary records and honey accounts, fire on attacks and stayed silent across six months of simulated normal traffic.
+- **Machine learning that has to earn its place.** A behaviour risk model flags activity no rule was written for, with plain-language reasons. It's only switched on after passing a validation gate on held-out data: on the latest run it caught 91% of labelled test incidents with 0.33% false positives, against 57% for the rules, and passed all five repeated runs. Its weak spots are published on its model card.
 - **Live containment on the vulnerable build.** Analysts can block a session, lock an account or freeze all redemptions mid-attack, and the attacker's next click is refused.
+- **A playbook for every alert.** Each detection comes with investigate, contain, recover and close steps, one-click containment from the checklist, time-to-contain and time-to-close tracking, and a downloadable incident report. An alert can't be closed with required steps undone unless the analyst records why.
 - **Separated like a real company.** The shop, the security console and the lab controller are separate. Shop staff can't sign in to the SOC, and nobody on the website can turn security off.
 - **Everything is evidence.** Every login, query, record view, block and lift is a structured event, exportable as JSON lines for SIEM tools.
 
@@ -50,7 +52,7 @@ Being clear about what this lab is not:
 - **Lab only.** The vulnerable build must never be hosted. Both apps refuse connections from anywhere but the local computer.
 - **Synthetic data.** All members, purchases and passwords are generated. Behaviour in a real loyalty program is messier, so anything tuned here would need retuning on real traffic.
 - **One source address.** Every browser in the lab connects from 127.0.0.1, so IP-based lockout and blocking are blunt here. Real attackers rotate through many addresses, which is why secure mode also locks per account.
-- **Rule-based detection.** The rules use fixed thresholds checked against simulated traffic. Real traffic would need tuning, and a behaviour-based ML risk score is the next phase.
+- **Detection measured on simulated behaviour.** The rule thresholds and the risk model's numbers come from synthetic traffic and synthetic incidents written by the same project. They show the method works, not how it would perform in a real shop, and real traffic would need retuning. The model still misses most account takeovers that look like an ordinary visit.
 - **No multi-factor authentication or account recovery.** Real rewards apps need MFA and password reset flows; their absence is a gap, not a design choice.
 - **Single-machine storage.** SQLite suits a lab. A production setup would use a server database and ship events to a central SIEM.
 - **HTTPS assumed in production.** Secure cookies and some headers only take full effect over HTTPS, which the local lab doesn't use.

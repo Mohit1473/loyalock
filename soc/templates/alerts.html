@@ -14,13 +14,13 @@
 {{ alert_table(alerts, "No open alerts. The rules below are checking every FreshCart event." if view == "open" else "No alerts here.") }}
 
 <h2>Detection rules</h2>
-<p class="muted">Every FreshCart event is checked against these rules as it arrives. Repeats of the same activity add hits to one open alert.</p>
+<p class="muted">Every FreshCart event is checked against rules LL-001 to LL-008 as it arrives. LL-009 comes from the <a href="{{ url_for('risk_view') }}">behaviour risk model</a>, which scores recent activity in batches. Repeats of the same activity add hits to one open alert.</p>
 <div class="table-wrap">
 <table>
   <thead><tr><th>Rule</th><th>Detects</th><th>Severity</th><th>MITRE ATT&amp;CK</th></tr></thead>
   <tbody>
   {% for r in rules.values() %}
-    <tr><td class="mono nowrap">{{ r.rule_id }}</td><td><strong>{{ r.title }}</strong><br><span class="muted">{{ r.description }}</span></td><td><span class="pill sev-{{ r.severity }}">{{ r.severity }}</span></td><td><a href="{{ r.mitre_url }}">{{ r.mitre }}</a><br><span class="muted">{{ r.mitre_name }}</span></td></tr>
+    <tr><td class="mono nowrap">{{ r.rule_id }}</td><td><strong>{{ r.title }}</strong><br><span class="muted">{{ r.description }}</span></td><td><span class="pill sev-{{ r.severity }}">{{ r.severity }}</span></td><td>{% if r.mitre %}<span class="mono">{{ r.mitre }}</span><br>{% endif %}<span class="muted">{{ r.mitre_name }}</span></td></tr>
   {% endfor %}
   </tbody>
 </table>
