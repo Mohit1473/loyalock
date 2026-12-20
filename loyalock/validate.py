@@ -47,7 +47,7 @@ HOLDOUT_DAYS = 14
 def dataset(store, shop_db, seed, holdout_days=HOLDOUT_DAYS, per_type=PER_TYPE):
     """Fresh normal traffic and labelled incidents, built in memory."""
     import simulate                                    # top-level script; imported lazily
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # nosec B311  # test data
     sim = simulate.Simulator(store, shop_db, holdout_days, seed=seed + 1000)
     # Whole days ending at midnight, so the test set doesn't depend on the time of day.
     midnight = datetime.now(risk.TZ).replace(hour=0, minute=0, second=0, microsecond=0)

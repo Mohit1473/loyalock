@@ -1,5 +1,7 @@
 # Loyalock
 
+[![CI](https://github.com/Mohit1473/loyalock/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit1473/loyalock/actions/workflows/ci.yml)
+
 Attacking, detecting and securing a supermarket loyalty program: SQL injection, account takeover and points theft.
 
 Loyalock is a self-contained security lab built around **FreshCart**, a fictional supermarket
@@ -30,6 +32,7 @@ bank account. Loyalock recreates three of these patterns on a safe, fake target:
 - **Machine learning that has to earn its place.** A behaviour risk model flags activity no rule was written for, with plain-language reasons. It's only switched on after passing a validation gate on held-out data: on the latest run it caught 91% of labelled test incidents with 0.33% false positives, against 57% for the rules, and passed all five repeated runs. Its weak spots are published on its model card.
 - **Live containment on the vulnerable build.** Analysts can block a session, lock an account or freeze all redemptions mid-attack, and the attacker's next click is refused.
 - **A playbook for every alert.** Each detection comes with investigate, contain, recover and close steps, one-click containment from the checklist, time-to-contain and time-to-close tracking, and a downloadable incident report. An alert can't be closed with required steps undone unless the analyst records why.
+- **The lab's own code is held to the same standard.** A [STRIDE threat model](docs/threat-model.md), and on every push: the full test suite, Bandit static analysis with [every finding triaged](docs/security-checks.md), and pip-audit for vulnerable dependencies. CI also proves the scanner still sees the four planted flaws, so nothing real can hide behind a suppression.
 - **Separated like a real company.** The shop, the security console and the lab controller are separate. Shop staff can't sign in to the SOC, and nobody on the website can turn security off.
 - **Everything is evidence.** Every login, query, record view, block and lift is a structured event, exportable as JSON lines for SIEM tools.
 

@@ -139,8 +139,8 @@ def _evaluate(store, e):
                        failures_in_window=failures, window_minutes=minutes)
             # LL-004 many different accounts
             n, minutes = MANY_ACCOUNTS
-            accounts = store.scalar(f"SELECT COUNT(DISTINCT actor) FROM events WHERE {window}",
-                                    (portal, ip, _since(ts, minutes), ts))
+            sql = f"SELECT COUNT(DISTINCT actor) FROM events WHERE {window}"  # nosec B608  # reviewed
+            accounts = store.scalar(sql, (portal, ip, _since(ts, minutes), ts))
             if accounts >= n:
                 _raise(store, "LL-004", f"{portal}:{ip}", e, portal=portal,
                        accounts_in_window=accounts, window_minutes=minutes)

@@ -51,7 +51,7 @@ REDEEM_SQL = "UPDATE members SET points = points - ? WHERE id = ? AND points >= 
 
 class Simulator:
     def __init__(self, store, shop_db, days, seed):
-        self.store, self.rng, self.days = store, random.Random(seed), days
+        self.store, self.rng, self.days = store, random.Random(seed), days  # nosec B311  # test data
         self.events = []
         canaries = set(store.get_json("canary_members", []))
         honey = {h.lower() for h in store.get_json("honey_accounts", [])}

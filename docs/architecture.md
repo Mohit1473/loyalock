@@ -250,4 +250,6 @@ per line.
 | `loyalock/playbooks.py` | Response playbooks for every detection |
 | `simulate.py` | Normal-traffic simulator |
 | `risk.py` | Train and inspect the risk model |
-| `tests/` | 146 tests covering both builds, detection, the risk model, playbooks, the console, containment and the lab controller |
+| `tools/check_scan.py` | Checks every Bandit finding is labelled and the planted flaws are still seen |
+| `.github/workflows/ci.yml` | Tests and security scans on every push ([details](security-checks.md)) |
+| `tests/` | 151 tests covering both builds, detection, the risk model, playbooks, the console, containment and the lab controller |

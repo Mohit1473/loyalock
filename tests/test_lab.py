@@ -374,6 +374,17 @@ class TestStaffPortal(Lab):
         self.assertIn("Date of birth", page)
         self.assertIn("Password plain", page)
 
+    def test_search_results_mask_card_numbers(self):
+        full = self.shop("SELECT card_number FROM members WHERE id=1")[0][0]
+        surname = self.shop("SELECT last_name FROM members WHERE id=1")[0][0]
+        self.staff_login()
+        page = self.fc.get(f"/staff/members?q={surname}").get_data(as_text=True)
+        self.assertNotIn(full, page)
+        self.assertIn(f"•••• {full[-4:]}", page)
+        self.mode("vulnerable")
+        page = self.fc.get(f"/staff/members?q={surname}").get_data(as_text=True)
+        self.assertIn(full, page)                     # the flaw stays in the vulnerable build
+
     def test_search_logged_with_placeholders(self):
         self.staff_login()
         self.fc.get("/staff/members?q=a")

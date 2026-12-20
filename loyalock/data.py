@@ -168,7 +168,7 @@ def seed(path, members=1000, seed_value=42, now=None, progress=None):
 
     Faker.seed(seed_value)
     fake = Faker("en_AU")
-    rng = random.Random(seed_value)
+    rng = random.Random(seed_value)  # nosec B311  # test data
     now = now or datetime.now(timezone.utc).replace(microsecond=0)
 
     stores = [(f"FreshCart {s}", s, st) for s, st in STORES]

@@ -484,5 +484,6 @@ def create_app(data_dir=None):
     def not_found(_):
         return render_template("error.html", code=404, message="Nothing found there."), 404
 
-    assert set(FILTER_FIELDS) <= set(FILTERABLE)
+    if not set(FILTER_FIELDS) <= set(FILTERABLE):     # a check that survives python -O
+        raise RuntimeError("SOC filter fields must be filterable event columns")
     return app

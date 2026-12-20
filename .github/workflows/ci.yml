@@ -1,0 +1,45 @@
+# Runs on every push and pull request. Nothing here starts FreshCart or exposes it:
+# the tests use temporary local labs, and the scans only read the code.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run the test suite
+        run: python -m unittest discover -s tests
+
+  security:
+    name: Security scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies and scanners
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Bandit static analysis
+        run: bandit -r loyalock freshcart soc lab.py run.py risk.py simulate.py seed.py -q
+      - name: Every finding labelled, planted flaws still detected
+        run: python tools/check_scan.py
+      - name: pip-audit for known vulnerabilities in dependencies
+        run: pip-audit -r requirements.txt

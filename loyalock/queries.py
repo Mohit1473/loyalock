@@ -47,7 +47,7 @@ def _run(db_path, sql, params=None, read_only=False, one=False):
 # =========================================================================
 def staff_login_vulnerable(db_path, username, password):
     # FLAW: input pasted into SQL text (SQL injection) + plain-text passwords.
-    sql = ("SELECT id, username, role, store_id FROM staff "
+    sql = ("SELECT id, username, role, store_id FROM staff "  # nosec B608  # deliberate flaw
            f"WHERE username = '{username}' AND password_plain = '{password}'")
     return _run(db_path, sql, one=True), sql, None
 
@@ -62,19 +62,23 @@ def staff_login_secure(db_path, username, password):
 
 
 MEMBER_LIST_COLUMNS = "id, card_number, first_name, last_name, email, suburb, state, points"
+# Data minimisation in the secure build: search results show only the card's last 4 digits.
+MEMBER_LIST_COLUMNS_MASKED = ("id, '•••• ' || substr(card_number, -4) AS card_number, first_name,"
+                              " last_name, email, suburb, state, points")
 
 
 def member_search_vulnerable(db_path, term):
-    # FLAW: injection again, and a full read/write connection.
-    sql = (f"SELECT {MEMBER_LIST_COLUMNS} FROM members "
+    # FLAW: injection again, a full read/write connection, and full card numbers.
+    sql = (f"SELECT {MEMBER_LIST_COLUMNS} FROM members "  # nosec B608  # deliberate flaw
            f"WHERE last_name LIKE '%{term}%' ORDER BY last_name LIMIT {SEARCH_LIMIT}")
     return _run(db_path, sql), sql, None
 
 
 def member_search_secure(db_path, term):
-    # FIX: parameterised, input capped, read-only connection (least privilege).
+    # FIX: parameterised, input capped, read-only connection (least privilege),
+    #      and card numbers masked in the results (data minimisation).
     term = term[:MAX_SEARCH_LEN]
-    sql = (f"SELECT {MEMBER_LIST_COLUMNS} FROM members "
+    sql = (f"SELECT {MEMBER_LIST_COLUMNS_MASKED} FROM members "  # nosec B608  # reviewed
            f"WHERE last_name LIKE ? ORDER BY last_name LIMIT {SEARCH_LIMIT}")
     params = [f"%{term}%"]
     return _run(db_path, sql, params, read_only=True), sql, params
@@ -89,7 +93,7 @@ def member_detail(db_path, member_id, secure):
     else:
         # FLAW: every field shown, including date of birth and full card number.
         cols = "*"
-    sql = f"SELECT {cols} FROM members WHERE id = ?"
+    sql = f"SELECT {cols} FROM members WHERE id = ?"  # nosec B608  # reviewed
     member = _run(db_path, sql, [member_id], read_only=secure, one=True)
     tx_sql = ("SELECT t.ts, s.name AS store, t.total, t.points_earned FROM transactions t "
               "JOIN stores s ON s.id = t.store_id WHERE t.member_id = ? "
@@ -106,7 +110,7 @@ def rewards_login_vulnerable(db_path, email, password):
     # FLAW 2: plain-text password compare.
     # FLAW 3: different answers for "no such email" and "wrong password",
     #         which tells an attacker which emails are real members.
-    sql = ("SELECT id, email, first_name, password_plain FROM members "
+    sql = ("SELECT id, email, first_name, password_plain FROM members "  # nosec B608  # deliberate flaw
            f"WHERE has_app = 1 AND email = '{email}'")
     row = _run(db_path, sql, one=True)
     if row is None:
@@ -147,7 +151,8 @@ def redeem_vulnerable(db_path, member_id, vouchers, ip):
     # FLAW: trusts the number sent by the browser. No balance check, no limits,
     #       so a hijacked account can be drained (or pushed below zero) at once.
     points = vouchers * POINTS_PER_VOUCHER
-    sql = f"UPDATE members SET points = points - {points} WHERE id = {member_id}"
+    sql = (f"UPDATE members SET points = points - {points} "  # nosec B608  # deliberate flaw
+           f"WHERE id = {member_id}")
     try:
         with closing(connect(db_path)) as conn:
             conn.execute(sql)
