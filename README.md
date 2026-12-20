@@ -38,9 +38,17 @@ bank account. Loyalock recreates three of these patterns on a safe, fake target:
 
 ## See it in action
 
-| The attacker's next click after containment | The SOC console's overview |
+From a recorded lab exercise, written up in the [incident report](docs/incident-report.md):
+credential stuffing, an account takeover and points theft. Four alerts fired within 26
+seconds, and the theft was contained 2 minutes 23 seconds after its alert.
+
+| The attack on the vulnerable build | The same attack on the secure build |
 |---|---|
-| ![Access blocked page](docs/images/attacker-blocked.png) | ![SOC overview](docs/images/soc-overview.png) |
+| ![A rewards balance drained to −21,550 points](docs/images/exercise-drained.png) | ![The sign-in form frozen after five failures](docs/images/exercise-secure-frozen.png) |
+
+| The risk model explaining a score of 100 | The attacker's next click after containment |
+|---|---|
+| ![Risk page with plain-language reasons](docs/images/soc-risk.png) | ![Access blocked page](docs/images/attacker-blocked.png) |
 
 **Demo flow**
 1. `python lab.py --mode vulnerable`, then attack FreshCart in one browser window.
