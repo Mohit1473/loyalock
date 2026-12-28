@@ -79,6 +79,12 @@ def install(app, store, app_name, always_hardened=False):
                 response.headers.setdefault("Cache-Control", "no-store")
         return response
 
+    @app.teardown_request
+    def _finish_sign_in(_error):
+        """Runs last, even after a crash, so a sign-in never keeps its place."""
+        if g.get("sign_in_place"):
+            store.finish_sign_in(g.sign_in_place)
+
     @app.template_filter("local_time")
     def _local_time(ts, fmt="%d %b %H:%M:%S"):
         if not ts:
@@ -112,6 +118,13 @@ def check_csrf():
     sent = request.form.get("csrf_token", "")
     expected = session.get("csrf", "")
     return bool(expected) and hmac.compare_digest(sent, expected)
+
+
+def may_sign_in(store, portal, username, any_mode=False):
+    """False if this address or account has had too many failed sign-ins."""
+    g.sign_in_place = store.start_sign_in(portal, client_ip(), username, config.LOCKOUT_MINUTES,
+                                          config.LOCKOUT_FAILURES, any_mode=any_mode)
+    return g.sign_in_place is not None
 
 
 def client_ip():

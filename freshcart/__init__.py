@@ -15,7 +15,7 @@ from loyalock import config
 from loyalock import queries as q
 from loyalock.data import POINTS_PER_VOUCHER, VOUCHER_VALUE
 from loyalock.security_store import SecurityStore
-from loyalock.web import check_csrf, client_ip, install, rotate_session
+from loyalock.web import check_csrf, client_ip, install, may_sign_in, rotate_session
 
 HERE = Path(__file__).resolve().parent
 
@@ -163,7 +163,7 @@ def create_app(data_dir=None):
         username = request.form.get("username", "")
         password = request.form.get("password", "")
 
-        if g.hardened and locked_out("staff", username):
+        if g.hardened and not may_sign_in(store, "staff", username):
             event("auth.login", "failure", "staff", username, reason="locked_out")
             return login_page("staff_login.html", "staff", 429, username)
 
@@ -247,7 +247,7 @@ def create_app(data_dir=None):
             # One spelling per account, so Demo@ and demo@ share the same lockout count
             email = email.strip().lower()
 
-        if g.hardened and locked_out("rewards", email):
+        if g.hardened and not may_sign_in(store, "rewards", email):
             event("auth.login", "failure", "rewards", email, reason="locked_out")
             return login_page("rewards_login.html", "rewards", 429, email)
 

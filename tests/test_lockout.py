@@ -1,9 +1,11 @@
 """Tests for the secure build's sign-in lockout."""
 import os
+import threading
 from unittest import mock
 
 import freshcart
-from tests.test_lab import EMAIL, MEMBER_PW, Lab, setUpModule, tearDownModule, token  # noqa: F401
+from loyalock import config
+from tests.test_lab import ANALYST, EMAIL, MANAGER, MEMBER_PW, Lab, setUpModule, tearDownModule, token  # noqa: F401
 
 
 class TestAccountLockout(Lab):
@@ -28,3 +30,34 @@ class TestAccountLockout(Lab):
         for spelling in (EMAIL.upper(), f" {EMAIL} "):
             with self.subTest(spelling=spelling):
                 self.assertEqual(self.member_login(email=spelling).status_code, 302)
+
+
+class TestManySignInsAtOnce(Lab):
+    def guesses_checked(self, app, path, field):
+        """Send 20 wrong passwords at the same moment. Returns how many were really checked."""
+        start, codes = threading.Barrier(20), []
+
+        def guess(n):
+            client = app.test_client()
+            csrf = token(client.get(path))
+            start.wait()
+            codes.append(client.post(path, data={
+                field[0]: field[1], "password": f"wrong-{n}", "csrf_token": csrf}).status_code)
+        threads = [threading.Thread(target=guess, args=(n,)) for n in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(codes.count(401) + codes.count(429), 20)
+        return codes.count(401)
+
+    def test_a_burst_of_guesses_cannot_pass_the_lockout(self):
+        for app, path, field in ((self.fc_app, "/rewards/login", ("email", EMAIL)),
+                                 (self.fc_app, "/staff/login", ("username", MANAGER)),
+                                 (self.soc_app, "/login", ("username", ANALYST))):
+            with self.subTest(path=path):
+                self.assertEqual(self.guesses_checked(app, path, field), config.LOCKOUT_FAILURES)
+
+    def test_a_slot_is_given_back_after_a_good_sign_in(self):
+        for _ in range(config.LOCKOUT_FAILURES + 2):
+            self.assertEqual(self.member_login().status_code, 302)
