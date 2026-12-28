@@ -359,14 +359,15 @@ def create_app(data_dir=None):
 
 
 def _member_ids(rows):
-    """IDs of the members a search returned, so detection can spot trap records."""
+    """IDs of the members a search returned, so detection can spot trap records.
+    Keep them all: in a full dump, the trap records can be anywhere in the list."""
     ids = []
     for row in rows or []:
         try:
             ids.append(row["id"])
         except (IndexError, KeyError):
             pass
-    return ids[:100]
+    return ids
 
 
 def _count_rows(result):
