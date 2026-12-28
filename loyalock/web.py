@@ -64,6 +64,8 @@ def install(app, store, app_name, always_hardened=False):
         g.request_id = secrets.token_hex(6)
         g.mode = store.get_mode()
         g.hardened = always_hardened or g.mode == "secure"
+        if g.hardened and "sid" in session and store.session_ended(session["sid"]):
+            session.clear()                             # a copy of a signed-out cookie
         session.permanent = g.hardened                  # idle expiry in secure mode
         session.setdefault("sid", secrets.token_hex(6))
 
@@ -87,10 +89,13 @@ def install(app, store, app_name, always_hardened=False):
     app.jinja_env.globals["csrf_token"] = csrf_token
 
 
-def rotate_session():
-    """New session ID at login, so a session planted before login can't be reused
-    (session fixation). Returns the old ID so the event log can link the two."""
+def rotate_session(store):
+    """End this session and start a new one. At login, a session planted earlier can't be
+    reused (session fixation). At sign-out, a copied cookie stops working.
+    Returns the old ID so the event log can link the two."""
     old = session.get("sid")
+    if old:
+        store.end_session(old, keep_minutes=config.SESSION_MINUTES + 5)
     session.clear()
     session["sid"] = secrets.token_hex(6)
     return old

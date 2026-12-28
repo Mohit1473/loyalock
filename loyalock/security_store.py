@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS blocks (
 );
 CREATE INDEX IF NOT EXISTS idx_blocks_active ON blocks(active, kind, value);
 
+CREATE TABLE IF NOT EXISTS ended_sessions (
+    session_id TEXT PRIMARY KEY,         -- signed out, so its cookie must not work again
+    ended      TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS alerts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     created    TEXT NOT NULL,
@@ -184,6 +189,24 @@ class SecurityStore:
         with closing(self._connect()) as conn:
             conn.execute("UPDATE settings SET value=? WHERE key='mode'", (mode,))
             conn.commit()
+
+    # ---- ended sessions -----------------------------------------------------
+    def end_session(self, session_id, keep_minutes):
+        """Refuse this session from now on. The cookie lives in the browser, so deleting it
+        there isn't enough: a copy would still work. Entries are kept until any copy of the
+        cookie has expired by itself."""
+        old = (datetime.now(timezone.utc) - timedelta(minutes=keep_minutes)).isoformat(
+            timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            conn.execute("DELETE FROM ended_sessions WHERE ended < ?", (old,))
+            conn.execute("INSERT OR IGNORE INTO ended_sessions VALUES (?, ?)",
+                         (session_id, now_utc()))
+            conn.commit()
+
+    def session_ended(self, session_id):
+        with closing(self._connect()) as conn:
+            return conn.execute("SELECT 1 FROM ended_sessions WHERE session_id=?",
+                                (session_id,)).fetchone() is not None
 
     # ---- events -------------------------------------------------------------
     def log(self, *, app, event_type, outcome, mode, portal=None, request_id=None,

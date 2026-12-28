@@ -59,7 +59,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | **S**poofing | Credential stuffing | Leaked emails tried on the rewards sign-in | Hashed passwords, lockout per address and per account, a frozen sign-in form, the same message for every failure | LL-004 many accounts, LL-002 honey account, LL-009 risk model | Playbooks LL-004 and LL-002: check for successes, lock accounts, block the source, ask for password resets |
 | | Password guessing | Many passwords against one staff account | Same as above | LL-003 failed-login burst | Playbook LL-003 |
-| | Session theft | Reading the session cookie with script | HttpOnly and SameSite cookies, the session renewed at sign-in and sign-out | Session timeline in the SOC | Block the session |
+| | Session theft | Reading the session cookie with script | HttpOnly and SameSite cookies, the session renewed at sign-in, and refused by the server after sign-out | Session timeline in the SOC | Block the session |
 | **T**ampering | SQL injection | Input that rewrites the search or sign-in query | Parameterised queries, input length limits, a read-only connection for searches | LL-005 injection indicators, LL-001 canary records | Playbook LL-005 |
 | | Forged requests | Another site making a signed-in user redeem points | CSRF tokens on every form | Rejected requests are logged | |
 | | Points manipulation | Sending a huge voucher count | Server-side limits: 1 to 5 vouchers, balance check, 10,000 points a day | LL-007 abnormal redemption, LL-009 | Playbook LL-007: freeze redemptions, restore points |

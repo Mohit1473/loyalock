@@ -30,7 +30,7 @@ they create normal history and train the behaviour risk model. Run the tests wit
 | Profiles show birth date, full card number, passwords | Data minimisation and masking |
 | Redemption trusts the browser, no balance check | Server-side limits, balance check, daily cap |
 | No CSRF protection, no security headers | CSRF tokens, CSP and security headers |
-| Same session ID before and after login | New session ID at login and logout |
+| Same session ID before and after login | New session ID at login and logout, and the old session is refused by the server |
 | Database errors and passwords leak into messages and logs | Generic errors; only query templates are logged |
 
 
@@ -252,4 +252,4 @@ per line.
 | `risk.py` | Train and inspect the risk model |
 | `tools/check_scan.py` | Checks every Bandit finding is labelled and the planted flaws are still seen |
 | `.github/workflows/ci.yml` | Tests and security scans on every push ([details](security-checks.md)) |
-| `tests/` | 152 tests covering both builds, detection, the risk model, playbooks, the console, containment and the lab controller |
+| `tests/` | 160 tests covering both builds, detection, the risk model, playbooks, the console, containment and the lab controller |
