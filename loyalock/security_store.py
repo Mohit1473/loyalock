@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS ended_sessions (
     ended      TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sign_ins_running (
+    id      INTEGER PRIMARY KEY,         -- a sign-in whose password is being checked now
+    started TEXT NOT NULL,
+    portal  TEXT NOT NULL,
+    ip      TEXT,
+    account TEXT
+);
+
 CREATE TABLE IF NOT EXISTS alerts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     created    TEXT NOT NULL,
@@ -277,6 +285,36 @@ class SecurityStore:
         unlock = datetime.fromisoformat(times[-failures]) + timedelta(minutes=minutes)
         left = (unlock - datetime.now(timezone.utc)).total_seconds()
         return max(1, math.ceil(left)) if left > 0 else 0
+
+    def start_sign_in(self, portal, ip, username, minutes, failures, any_mode=False):
+        """Claim a place for this sign-in. Returns its ID, or None if it must be refused.
+
+        Sign-ins still being checked count as failures until their result is saved.
+        Otherwise, many sent at the same moment would all see "no failures yet"."""
+        now = datetime.now(timezone.utc)
+        stale = (now - timedelta(minutes=1)).isoformat(timespec="milliseconds")
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")                # one at a time from here to commit
+            conn.execute("DELETE FROM sign_ins_running WHERE started < ?", (stale,))
+            by_ip = conn.execute("SELECT COUNT(*) FROM sign_ins_running WHERE portal=? AND ip=?",
+                                 (portal, ip)).fetchone()[0]
+            by_account = conn.execute("SELECT COUNT(*) FROM sign_ins_running WHERE portal=?"
+                                      " AND account=?", (portal, username)).fetchone()[0]
+            by_ip += self.recent_failures(portal, minutes, ip=ip, any_mode=any_mode)
+            by_account += self.recent_failures(portal, minutes, username=username, any_mode=any_mode)
+            place = None
+            if max(by_ip, by_account) < failures:
+                place = conn.execute(
+                    "INSERT INTO sign_ins_running (started, portal, ip, account) VALUES (?,?,?,?)",
+                    (now.isoformat(timespec="milliseconds"), portal, ip, username)).lastrowid
+            conn.commit()
+        return place
+
+    def finish_sign_in(self, place):
+        """Give the place back. Call it after the result is in the event log."""
+        with closing(self._connect()) as conn:
+            conn.execute("DELETE FROM sign_ins_running WHERE id=?", (place,))
+            conn.commit()
 
     def _failure_times(self, portal, minutes, ip, username, any_mode):
         """Timestamps of counted failed logins in the window, oldest first.

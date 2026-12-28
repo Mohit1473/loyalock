@@ -18,7 +18,7 @@ from loyalock import config, playbooks, risk, validate
 from loyalock.detections import RULES
 from loyalock.security_store import (ALERT_STATUSES, BLOCK_KINDS, CLOSED_STATUSES, FILTERABLE,
                                      SecurityStore, minutes_between, now_utc)
-from loyalock.web import check_csrf, client_ip, install, rotate_session
+from loyalock.web import check_csrf, client_ip, install, may_sign_in, rotate_session
 
 HERE = Path(__file__).resolve().parent
 PAGE_SIZE = 50
@@ -106,11 +106,7 @@ def create_app(data_dir=None):
             abort(400)
         username = request.form.get("username", "")
         password = request.form.get("password", "")
-        ip = client_ip()
-        if (store.recent_failures("soc", config.LOCKOUT_MINUTES, ip=ip, any_mode=True)
-                >= config.LOCKOUT_FAILURES or
-                store.recent_failures("soc", config.LOCKOUT_MINUTES, username=username,
-                                      any_mode=True) >= config.LOCKOUT_FAILURES):
+        if not may_sign_in(store, "soc", username, any_mode=True):
             event("auth.login", "failure", username, reason="locked_out")
             flash(f"Too many failed attempts. Try again in {config.LOCKOUT_MINUTES} minutes.")
             return render_template("login.html"), 429
