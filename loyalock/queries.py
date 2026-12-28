@@ -11,9 +11,8 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
-from werkzeug.security import check_password_hash
-
 from .data import POINTS_PER_VOUCHER, VOUCHER_VALUE, connect
+from .passwords import password_matches
 
 SEARCH_LIMIT = 20
 MAX_SEARCH_LEN = 50
@@ -56,7 +55,7 @@ def staff_login_secure(db_path, username, password):
     # FIX: parameterised query + salted hash check.
     sql = "SELECT id, username, role, store_id, password_hash FROM staff WHERE username = ?"
     row = _run(db_path, sql, [username], read_only=True, one=True)
-    if row is not None and check_password_hash(row["password_hash"], password):
+    if password_matches(row, password):
         return row, sql, [username]
     return None, sql, [username]
 
@@ -125,7 +124,7 @@ def rewards_login_secure(db_path, email, password):
     sql = ("SELECT id, email, first_name, password_hash FROM members "
            "WHERE has_app = 1 AND email = ?")
     row = _run(db_path, sql, [email.strip().lower()], read_only=True, one=True)
-    if row is not None and check_password_hash(row["password_hash"], password):
+    if password_matches(row, password):
         return ("ok", row), sql, [email]
     return ("bad_credentials", None), sql, [email]
 
