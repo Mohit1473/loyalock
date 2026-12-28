@@ -243,6 +243,9 @@ def create_app(data_dir=None):
             abort(400)
         email = request.form.get("email", "")
         password = request.form.get("password", "")
+        if g.hardened:
+            # One spelling per account, so Demo@ and demo@ share the same lockout count
+            email = email.strip().lower()
 
         if g.hardened and locked_out("rewards", email):
             event("auth.login", "failure", "rewards", email, reason="locked_out")
