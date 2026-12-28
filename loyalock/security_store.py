@@ -21,7 +21,9 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import generate_password_hash
+
+from .passwords import password_matches
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
@@ -601,7 +603,7 @@ class SecurityStore:
     def check_analyst(self, username, password):
         with closing(self._connect()) as conn:
             row = conn.execute("SELECT * FROM soc_users WHERE username=?", (username,)).fetchone()
-        if row is not None and check_password_hash(row["password_hash"], password):
+        if password_matches(row, password):
             return dict(row)
         return None
 
