@@ -175,6 +175,9 @@ def redeem_secure(db_path, member_id, vouchers, ip):
     params = [points, member_id, points]
     try:
         with closing(connect(db_path)) as conn:
+            # Lock before reading, so requests sent at the same moment take turns.
+            # Without this, each one sees the old total and they all get past the cap.
+            conn.execute("BEGIN IMMEDIATE")
             used = conn.execute("SELECT COALESCE(SUM(points), 0) FROM redemptions"
                                 " WHERE member_id = ? AND ts >= ?", (member_id, since)).fetchone()[0]
             if used + points > DAILY_POINTS_CAP:
