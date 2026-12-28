@@ -8,6 +8,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import threading
 import unittest
 from contextlib import closing
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ import lab
 import soc
 from loyalock import config, labctl
 from loyalock.data import DEMO_MEMBER, DEMO_MEMBERS, DEMO_STAFF, POINTS_PER_VOUCHER, seed
-from loyalock.queries import DAILY_POINTS_CAP
+from loyalock.queries import DAILY_POINTS_CAP, MAX_VOUCHERS_PER_REQUEST, RedeemRefused, redeem_secure
 from loyalock.security_store import DEMO_ANALYST, SecurityStore
 
 ADMIN, ADMIN_PW = DEMO_STAFF[0][0], DEMO_STAFF[0][1]
@@ -466,6 +467,34 @@ class TestRewards(Lab):
         self.set_points(50000)
         self.redeem(DAILY_POINTS_CAP // POINTS_PER_VOUCHER)
         self.assertIn(b"daily redemption limit", self.redeem(1).data)
+
+    def test_secure_daily_cap_holds_when_requests_arrive_together(self):
+        db = self.dir / config.SHOP_DB_NAME
+        self.set_points(DAILY_POINTS_CAP * 10)
+        member_id = self.shop("SELECT id FROM members WHERE email=?", (EMAIL,))[0][0]
+        for attempt in range(10):               # timing varies, so try more than once
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("DELETE FROM redemptions WHERE member_id=?", (member_id,))
+                conn.commit()
+            before, start, results = self.points(), threading.Barrier(8), []
+
+            def redeem():
+                start.wait()
+                try:
+                    redeem_secure(db, member_id, MAX_VOUCHERS_PER_REQUEST, "127.0.0.1")
+                    results.append("ok")
+                except RedeemRefused:
+                    results.append("refused")
+            threads = [threading.Thread(target=redeem) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            spent = self.shop("SELECT SUM(points) FROM redemptions WHERE member_id=?", (member_id,))[0][0]
+            with self.subTest(attempt=attempt):
+                self.assertEqual(len(results), 8)          # nobody got a database error
+                self.assertEqual(spent, DAILY_POINTS_CAP)
+                self.assertEqual(before - self.points(), spent)
 
     def test_secure_rejects_out_of_range(self):
         self.member_login()
