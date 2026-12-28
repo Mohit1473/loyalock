@@ -120,7 +120,7 @@ def create_app(data_dir=None):
             event("auth.login", "failure", username, reason="bad_credentials")
             flash("Wrong username or password.")
             return render_template("login.html"), 401
-        previous = rotate_session()
+        previous = rotate_session(store)
         session["analyst"] = user["username"]
         session["analyst_name"] = user["display_name"]
         event("auth.login", "success", user["username"], reason="ok",
@@ -134,7 +134,7 @@ def create_app(data_dir=None):
         if not check_csrf():
             abort(400)
         event("auth.logout", "success", session.get("analyst"))
-        session.clear()
+        rotate_session(store)
         return redirect(url_for("login"))
 
     # ---- pages ------------------------------------------------------------

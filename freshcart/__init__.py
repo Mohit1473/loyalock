@@ -107,7 +107,7 @@ def create_app(data_dir=None):
 
     def sign_in(portal, values):
         """Start the signed-in session. Secure mode issues a new session ID."""
-        previous = rotate_session() if g.hardened else None
+        previous = rotate_session(store) if g.hardened else None
         session.update(values)
         return previous
 
@@ -115,7 +115,7 @@ def create_app(data_dir=None):
         """Secure mode discards the whole session and its ID at sign-out.
         Vulnerable mode only forgets who was signed in, keeping the same ID."""
         if g.hardened:
-            rotate_session()
+            rotate_session(store)
         else:
             for key in keys:
                 session.pop(key, None)
