@@ -17,7 +17,7 @@ import math
 import re
 import sqlite3
 import threading
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -185,6 +185,15 @@ class SecurityStore:
         conn = sqlite3.connect(self.path, timeout=10)
         conn.row_factory = sqlite3.Row
         return conn
+
+    @contextmanager
+    def _change(self):
+        """For changes that depend on what is saved now. Locks before the first read, so
+        changes made at the same moment take turns and none is lost. All or nothing."""
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.commit()                       # skipped after an error, so nothing is saved
 
     # ---- lab mode -----------------------------------------------------------
     def get_mode(self):
@@ -451,7 +460,7 @@ class SecurityStore:
             value = value.lower()
         if not value:
             raise ValueError("a value is required")
-        with closing(self._connect()) as conn:
+        with self._change() as conn:
             row = conn.execute("SELECT id FROM blocks WHERE active=1 AND kind=? AND value=?",
                                (kind, value)).fetchone()
             if row:
@@ -467,18 +476,16 @@ class SecurityStore:
                 conn.execute("UPDATE alerts SET contained=COALESCE(contained, ?),"
                              " acknowledged=COALESCE(acknowledged, ?) WHERE id=?",
                              (now, now, alert_id))
-            conn.commit()
-            return block_id, created
+        return block_id, created
 
     def lift_block(self, block_id, lifted_by):
-        with closing(self._connect()) as conn:
+        with self._change() as conn:
             row = conn.execute("SELECT * FROM blocks WHERE id=? AND active=1",
                                (block_id,)).fetchone()
             if row is None:
                 return None
             conn.execute("UPDATE blocks SET active=0, lifted=?, lifted_by=? WHERE id=?",
                          (now_utc(), lifted_by, block_id))
-            conn.commit()
         return dict(row)
 
     def blocks(self, active=True, limit=100):
@@ -521,7 +528,7 @@ class SecurityStore:
         ts = event["ts"]
         since = (datetime.fromisoformat(ts) - timedelta(minutes=dedup_minutes)).isoformat(
             timespec="milliseconds")
-        with closing(self._connect()) as conn:
+        with self._change() as conn:
             row = conn.execute(
                 "SELECT id FROM alerts WHERE rule_id=? AND rule_key IS ? AND status IN"
                 " ('new','investigating') AND last_seen>=? ORDER BY id DESC LIMIT 1",
@@ -529,7 +536,6 @@ class SecurityStore:
             if row:
                 conn.execute("UPDATE alerts SET hits = hits + 1, last_seen=? WHERE id=?",
                              (ts, row["id"]))
-                conn.commit()
                 return row["id"], False
             cur = conn.execute(
                 "INSERT INTO alerts (created, rule_id, title, severity, mitre, status, session_id,"
@@ -538,7 +544,6 @@ class SecurityStore:
                 (ts, rule_id, title, severity, mitre, event.get("session_id"),
                  event.get("src_ip"), json.dumps(details or {}, default=str), rule_key, ts,
                  event.get("id")))
-            conn.commit()
             return cur.lastrowid, True
 
     def alerts(self, status=None, open_only=False):
@@ -558,45 +563,47 @@ class SecurityStore:
             row = conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
         return self._alert(row) if row else None
 
+    def _alert_in(self, conn, alert_id):
+        row = conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        return self._alert(row) if row else None
+
     def update_alert(self, alert_id, analyst, status=None, assign=False, note=None):
-        alert = self.alert(alert_id)
-        if alert is None:
-            return None
         if status is not None and status not in ALERT_STATUSES:
             raise ValueError(f"status must be one of {ALERT_STATUSES}")
-        notes = alert["notes"] or ""
-        now = now_utc()
-        if note:
-            notes += f"[{now}] {analyst}: {note.strip()[:1000]}\n"
-        new_status = status or alert["status"]
-        acted = new_status != alert["status"] or note or assign
-        closed = alert["closed"]
-        if new_status in CLOSED_STATUSES:
-            closed = closed or now
-        else:
-            closed = None                                  # reopened
-        with closing(self._connect()) as conn:
+        with self._change() as conn:
+            alert = self._alert_in(conn, alert_id)
+            if alert is None:
+                return None
+            notes = alert["notes"] or ""
+            now = now_utc()
+            if note:
+                notes += f"[{now}] {analyst}: {note.strip()[:1000]}\n"
+            new_status = status or alert["status"]
+            acted = new_status != alert["status"] or note or assign
+            closed = alert["closed"]
+            if new_status in CLOSED_STATUSES:
+                closed = closed or now
+            else:
+                closed = None                              # reopened
             conn.execute("UPDATE alerts SET status=?, assignee=?, notes=?, closed=?,"
                          " acknowledged=COALESCE(acknowledged, ?) WHERE id=?",
                          (new_status, analyst if assign else alert["assignee"],
                           notes or None, closed, now if acted else None, alert_id))
-            conn.commit()
         return self.alert(alert_id)
 
     def set_playbook_step(self, alert_id, step_id, done, analyst):
         """Tick or untick a playbook step. Returns the updated alert."""
-        alert = self.alert(alert_id)
-        if alert is None:
-            return None
-        steps = dict(alert["playbook"])
-        if done:
-            steps.setdefault(step_id, {"by": analyst, "at": now_utc()})
-        else:
-            steps.pop(step_id, None)
-        with closing(self._connect()) as conn:
+        with self._change() as conn:
+            alert = self._alert_in(conn, alert_id)
+            if alert is None:
+                return None
+            steps = dict(alert["playbook"])
+            if done:
+                steps.setdefault(step_id, {"by": analyst, "at": now_utc()})
+            else:
+                steps.pop(step_id, None)
             conn.execute("UPDATE alerts SET playbook=?, acknowledged=COALESCE(acknowledged, ?)"
                          " WHERE id=?", (json.dumps(steps), now_utc(), alert_id))
-            conn.commit()
         return self.alert(alert_id)
 
     def alert_blocks(self, alert_id):
