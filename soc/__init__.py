@@ -18,7 +18,8 @@ from loyalock import config, playbooks, risk, validate
 from loyalock.detections import RULES
 from loyalock.security_store import (ALERT_STATUSES, BLOCK_KINDS, CLOSED_STATUSES, FILTERABLE,
                                      SecurityStore, minutes_between, now_utc)
-from loyalock.web import check_csrf, client_ip, install, may_sign_in, rotate_session
+from loyalock.web import (check_csrf, client_ip, install, is_local_path, may_sign_in,
+                          rotate_session)
 
 HERE = Path(__file__).resolve().parent
 PAGE_SIZE = 50
@@ -122,8 +123,7 @@ def create_app(data_dir=None):
         event("auth.login", "success", user["username"], reason="ok",
               previous_session=previous)
         target = request.args.get("next", "")
-        return redirect(target if target.startswith("/") and not target.startswith("//")
-                        else url_for("overview"))
+        return redirect(target if is_local_path(target) else url_for("overview"))
 
     @app.route("/logout", methods=["POST"])
     def logout():
@@ -195,8 +195,7 @@ def create_app(data_dir=None):
     # ---- response: live containment ---------------------------------------
     def back_to(default="response"):
         target = request.form.get("next", "")
-        return redirect(target if target.startswith("/") and not target.startswith("//")
-                        else url_for(default))
+        return redirect(target if is_local_path(target) else url_for(default))
 
     @app.route("/response")
     @analyst_required
