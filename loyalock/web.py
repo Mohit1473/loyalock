@@ -127,6 +127,14 @@ def may_sign_in(store, portal, username, any_mode=False):
     return g.sign_in_place is not None
 
 
+def is_local_path(target):
+    """True if a "next" address stays on this site.
+
+    //evil.com and /\\evil.com lead to another site. So does a hidden tab or line break
+    before the second slash, because browsers and Flask drop those characters."""
+    return target.startswith("/") and target[1:2] not in ("/", "\\") and target.isprintable()
+
+
 def client_ip():
     # Deliberately not trusting X-Forwarded-For: anyone can send that header.
     return request.remote_addr
