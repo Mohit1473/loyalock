@@ -293,6 +293,9 @@ def create_app(data_dir=None):
         result, _ = run_logged("rewards", q.rewards_account, app.config["SHOP_DB"],
                                session["member_id"])
         member, txs, reds = result
+        if member is None:                      # deleted while signed in
+            rotate_session(store)
+            return redirect(url_for("rewards_login"))
         return render_template("rewards_home.html", member=member, txs=txs, reds=reds,
                                max_vouchers=q.MAX_VOUCHERS_PER_REQUEST,
                                frozen=store.redemptions_frozen())

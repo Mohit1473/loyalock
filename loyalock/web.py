@@ -17,6 +17,7 @@ from datetime import datetime
 
 from flask import abort, g, request, session
 from flask.sessions import SecureCookieSessionInterface
+from werkzeug.exceptions import NotFound
 
 from . import config
 
@@ -84,6 +85,11 @@ def install(app, store, app_name, always_hardened=False):
         """Runs last, even after a crash, so a sign-in never keeps its place."""
         if g.get("sign_in_place"):
             store.finish_sign_in(g.sign_in_place)
+
+    @app.errorhandler(OverflowError)
+    def _number_too_big(_error):
+        """A number too big for the database can't match any record, so it's a 404."""
+        return app.handle_user_exception(NotFound())
 
     @app.template_filter("local_time")
     def _local_time(ts, fmt="%d %b %H:%M:%S"):

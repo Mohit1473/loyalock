@@ -252,4 +252,4 @@ per line.
 | `risk.py` | Train and inspect the risk model |
 | `tools/check_scan.py` | Checks every Bandit finding is labelled and the planted flaws are still seen |
 | `.github/workflows/ci.yml` | Tests and security scans on every push ([details](security-checks.md)) |
-| `tests/` | 169 tests covering both builds, detection, the risk model, playbooks, the console, containment and the lab controller |
+| `tests/` | 171 tests covering both builds, detection, the risk model, playbooks, the console, containment and the lab controller |
